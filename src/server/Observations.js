@@ -3,6 +3,7 @@ App.Observations = (function () {
   const AREAS = ['세특', '자율활동', '행특'];
   const TONES = ['긍정', '보통', '부정'];
   const KINDS = ['태도', '지식·이해', '실습·기능', '협력', '문제 해결', '성장·변화', '기타'];
+  const SOURCES = ['직접입력', '후보확인'];
   const KEYWORD = '키워드:';
   const R = App.Repo;
 
@@ -70,6 +71,9 @@ App.Observations = (function () {
             const semester = String(o.semester);
             App.requireTerm(year, semester);
             const term = inYear(year);
+            const source = o.source || '직접입력';
+            if (SOURCES.indexOf(source) < 0) throw new Error('출처를 확인해 주세요.');
+            if (source === '후보확인' && /\([^()]*\?\)/.test(String(o.text))) throw new Error('"(?)" 빈칸을 채우거나 지워 주세요.');
             if (AREAS.indexOf(o.area) < 0) throw new Error('영역을 확인해 주세요.');
             if (term.students.indexOf(o.studentId) < 0) throw new Error('명단에 없는 학생입니다.');
             if (o.area === '세특') {
@@ -79,7 +83,7 @@ App.Observations = (function () {
             }
             rows.push(Object.assign({
               '관찰ID': o.id, '학년도': year, '학기': semester, '학생ID': o.studentId, '영역': o.area,
-              '과목ID': o.area === '세특' ? o.subjectId : '', '출처': '직접입력'
+              '과목ID': o.area === '세특' ? o.subjectId : '', '출처': source
             }, contentOf(o)));
             known[o.id] = true;
           }

@@ -108,6 +108,98 @@ const Check = (function () {
     return hit;
   }
 
+  /* 문장 하나에서 찾는 문제. 앱에서 고친 문장도 같은 기준으로 본다. */
+  function flags(text, hasEvidence, rules) {
+    const out = [];
+    if (!hasEvidence) out.push('근거 없음');
+    if (/\[(다른)?학생\d*\]|\[학교\]|\[연락처\]|\[\[D:/.test(text)) out.push('가림 표시가 남음');
+    banned(text, rules).forEach(function (w) { out.push('금지 표현: ' + w); });
+    return out;
+  }
+
+  /* ---------- 겹침 검사 ---------- */
+
+  function tokens(text) {
+    return text.replace(/[^가-힣A-Za-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  }
+
+  /* 활동명·성취기준에 있는 낱말은 겹칠 수밖에 없으므로 뺀다. */
+  function ownTokens(text, common) {
+    return tokens(text).filter(function (t) {
+      return !common.some(function (c) { return t.indexOf(c) === 0; });
+    });
+  }
+
+  function commonWords(texts) {
+    const out = [];
+    texts.forEach(function (t) {
+      tokens(t).forEach(function (w) {
+        const stem = w.length > 2 ? w.replace(/(으로|에서|하고|하여|한다|하는|을|를|은|는|이|가|의|와|과|에|로)$/, '') : w;
+        if (stem.length > 1 && out.indexOf(stem) < 0) out.push(stem);
+      });
+    });
+    return out;
+  }
+
+  function grams(list) {
+    const out = [];
+    for (let i = 0; i + 3 <= list.length; i++) out.push(list.slice(i, i + 3).join(' '));
+    return out;
+  }
+
+  function opening(text) {
+    const t = tokens(text);
+    return t.length > 3 ? t[0] + ' ' + t[1] + ' / ' + t[t.length - 1] : '';
+  }
+
+  /* 비교에 쓸 모양. 문장마다 한 번만 만들어 여러 번 비교한다. */
+  function shape(text, common) {
+    const own = ownTokens(text, common);
+    return { opening: opening(text), own: own, grams: grams(own) };
+  }
+
+  /* 어절 3개 묶음의 60% 이상이 같은 문장이거나, 첫 문장의 구조가 같으면 true. 모두 shape()의 결과다. */
+  function similar(mine, theirs, isFirst) {
+    if (isFirst && mine.opening && theirs[0] && mine.opening === theirs[0].opening) return true;
+    return theirs.some(function (o) {
+      if (!mine.grams.length) return mine.own.length > 1 && mine.own.join(' ') === o.own.join(' ');
+      return mine.grams.filter(function (x) { return o.grams.indexOf(x) >= 0; }).length / mine.grams.length >= 0.6;
+    });
+  }
+
+  /* 두 명 이상이 쓴 표현. lists는 학생마다 문장 목록이다. */
+  function repeated(lists, common) {
+    const seen = {};
+    lists.forEach(function (sentences) {
+      const mine = {};
+      sentences.forEach(function (s, i) {
+        grams(ownTokens(s, common)).forEach(function (g) { mine[g] = true; });
+        if (!i && tokens(s).length > 3) mine[tokens(s).slice(0, 2).join(' ')] = true;
+      });
+      Object.keys(mine).forEach(function (g) { seen[g] = (seen[g] || 0) + 1; });
+    });
+    return Object.keys(seen).filter(function (g) { return seen[g] > 1; })
+      .sort(function (a, b) { return seen[b] - seen[a]; }).slice(0, 15);
+  }
+
+  /* 본문이 예시와 n자 이상 이어서 같은지 */
+  function copied(text, sources, n) {
+    for (let i = 0; i + n <= text.length; i++) {
+      const part = text.slice(i, i + n);
+      if (sources.some(function (s) { return s.indexOf(part) >= 0; })) return true;
+    }
+    return false;
+  }
+
+  /* 사실 점검 결과. count는 문장 수. 형식이 틀리면 null */
+  function issues(result, count) {
+    if (!result || !Array.isArray(result.issues)) return null;
+    const bad = result.issues.some(function (x) {
+      return !x || typeof x.detail !== 'string' || !x.detail.trim() || !(x.sentence >= 1 && x.sentence <= count && x.sentence % 1 === 0);
+    });
+    return bad ? null : result.issues.map(function (x) { return { sentence: x.sentence, detail: x.detail.trim().slice(0, 300) }; });
+  }
+
   /*
    * 학생 한 명의 결과 검사
    * pack: { rules, dates, owners: { 근거ID: 학생코드 } }
@@ -124,18 +216,15 @@ const Check = (function () {
     const sentences = list.map(function (s) {
       const ids = (Array.isArray(s.evidence) ? s.evidence : []).map(String);
       const text = withDates(s.text, pack.dates).normalize('NFC').replace(/\s+/g, ' ').trim();
-      const flags = [];
       const mine = ids.filter(function (id) { return pack.owners[id] === student.code; });
       ids.forEach(function (id) {
         if (pack.owners[id] && pack.owners[id] !== student.code) {
           errors.push('다른 학생 내용 섞임: ' + id + '은 ' + pack.owners[id] + '의 근거입니다.');
         }
       });
-      if (!mine.length) flags.push('근거 없음');
-      else if (mine.length < ids.length) flags.push('없는 근거 번호');
-      if (/\[(다른)?학생\d*\]|\[학교\]|\[연락처\]|\[\[D:/.test(text)) flags.push('가림 표시가 남음');
-      banned(text, pack.rules).forEach(function (w) { flags.push('금지 표현: ' + w); });
-      return { text: text, evidence: mine, flags: flags };
+      const found = flags(text, mine.length > 0, pack.rules);
+      if (mine.length && mine.length < ids.length) found.unshift('없는 근거 번호');
+      return { text: text, evidence: mine, flags: found };
     }).filter(function (s) { return s.text; });
 
     const texts = function (v) { return (Array.isArray(v) ? v : []).filter(function (x) { return typeof x === 'string' && x.trim(); }); };
@@ -163,7 +252,10 @@ const Check = (function () {
     return out;
   }
 
-  return { count: count, hash: hash, extract: extract, length: length, banned: banned, student: student, owners: owners };
+  return {
+    count: count, hash: hash, extract: extract, length: length, banned: banned, flags: flags, student: student, owners: owners,
+    commonWords: commonWords, shape: shape, similar: similar, repeated: repeated, copied: copied, issues: issues
+  };
 })();
 
 if (typeof module !== 'undefined') module.exports = Check;

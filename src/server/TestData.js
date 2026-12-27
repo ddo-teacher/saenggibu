@@ -65,6 +65,14 @@ App.TestData = (function () {
         ['세특', subject, '측정 도구의 사용법을 익혀 부품의 치수를 정확히 잼. 측정값의 차이가 생긴 까닭을 설명함.'],
         ['세특', subject, '도면의 기호를 바르게 읽고 입체 모양을 떠올리는 능력이 우수함. 이해가 어려운 부분은 질문하며 해결함.']
       ]);
+      const nextMaterial = R.idMaker('과목자료', '자료ID', 'M');
+      R.insert('과목자료', [
+        ['성취기준', '가상01-01', '도면의 기호와 치수를 읽고 부품의 모양을 설명할 수 있다.'],
+        ['평가과제', '', '간단한 부품의 도면 작성'],
+        ['활동', '', '측정 도구로 부품 치수 재기']
+      ].map(function (m) {
+        return { '자료ID': nextMaterial(), '과목ID': subject, '종류': m[0], '코드': m[1], '내용': m[2], '교사확인': 'Y' };
+      }));
       R.insert('관찰', samples(people, subject, year, semester));
     });
   }
@@ -72,20 +80,25 @@ App.TestData = (function () {
   /* 가상 과목에 실제 학생이 있으면 그 과목은 남긴다. */
   function remove() {
     return R.withLock(function () {
-      ['문안', '관찰', '수강', '학적', '학생'].forEach(function (name) {
+      const docs = R.list('문안').filter(function (d) { return isTest(d['학생ID']); }).map(function (d) { return d['문안ID']; });
+      R.remove('검토기록', R.list('검토기록').filter(function (r) { return docs.indexOf(r['문안ID']) >= 0; }));
+      ['문안', '수행기록', '관찰', '수강', '학적', '학생'].forEach(function (name) {
         R.remove(name, R.list(name).filter(function (r) { return isTest(r['학생ID']); }));
       });
       R.remove('꾸러미', R.list('꾸러미').filter(function (r) {
-        const students = JSON.parse(r['학생코드연결JSON']).students;
+        const link = JSON.parse(r['학생코드연결JSON']);
+        const students = link.students;
         const codes = Object.keys(students);
-        return codes.length && codes.every(function (code) { return isTest(students[code].id); });
+        return (codes.length || isTest(link.subjectId)) && codes.every(function (code) { return isTest(students[code].id); });
       }));
       App.Style.removeTest();
       R.remove('기재규정', R.list('기재규정').filter(function (r) { return isTest(r['규정ID']); }));
       const used = R.list('수강').concat(R.list('관찰')).map(function (r) { return r['과목ID']; });
-      R.remove('과목', R.list('과목').filter(function (s) {
-        return isTest(s['과목ID']) && used.indexOf(s['과목ID']) < 0;
+      const gone = R.list('과목').filter(function (s) { return isTest(s['과목ID']) && used.indexOf(s['과목ID']) < 0; });
+      R.remove('과목자료', R.list('과목자료').filter(function (m) {
+        return gone.some(function (s) { return s['과목ID'] === m['과목ID']; });
       }));
+      R.remove('과목', gone);
     });
   }
 

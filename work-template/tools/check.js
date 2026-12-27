@@ -40,7 +40,10 @@ for (const name of names) {
     let state = '쓰지 않음';
     let notes = [];
     if (mine.length > 1) { state = '고칠 점'; notes = ['같은 학생의 결과가 두 개 있습니다.']; }
-    if (mine.length === 1) {
+    if (mine.length === 1 && request.kind === 'factcheck') {
+      state = Check.issues(mine[0], s.current.length) ? '통과' : '고칠 점';
+      if (state !== '통과') notes = ['issues 형식이나 문장 번호가 올바르지 않습니다.'];
+    } else if (mine.length === 1) {
       const c = Check.student(pack, s, mine[0]);
       notes = c.errors.concat(c.problems);
       const lack = c.missing.length > 0 && (!c.sentences.length || c.size.state === 'short');

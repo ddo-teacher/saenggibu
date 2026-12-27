@@ -1,9 +1,31 @@
-/* 세특 메뉴: 과목 등록과 수강 학생. 클로드와 주고받기는 packages.js에 있다. */
-const Subjects = { editing: null, choosing: null };
+/* 세특 메뉴: 탭과 과목 고르기, 과목 등록과 수강 학생. 나머지 탭은 materials.js, packages.js, write.js에 있다. */
+const Subjects = { editing: null, choosing: null, current: '', tab: 'list' };
 
 function subjectsPage(root) {
-  root.append(subjectForm(), subjectList());
-  root.appendChild(packagePanel('세특'));
+  const tabs = [['list', '1. 과목'], ['materials', '2. 수업 자료'], ['works', '3. 활동·성취수준'], ['pack', '4. 클로드 요청'], ['write', '5. 문안 검토']];
+  const subjects = UI.data.subjects;
+  if (!subjects.some(function (s) { return s.id === Subjects.current; })) Subjects.current = subjects.length ? subjects[0].id : '';
+  root.appendChild(UI.box('chips', tabs.map(function (t) {
+    const b = UI.button(t[1], function () {
+      if (!UI.leave()) return;
+      Subjects.tab = t[0];
+      UI.show('subject');
+    }, 'tab');
+    b.setAttribute('aria-pressed', String(Subjects.tab === t[0]));
+    return b;
+  })));
+  if (Subjects.tab === 'list') { root.append(subjectForm(), subjectList()); return; }
+  if (!subjects.length) { root.appendChild(UI.el('p', '「1. 과목」에서 과목을 먼저 등록해 주세요.')); return; }
+  const subject = UI.select(subjects.map(function (s) { return [s.id, s.grade + '학년 ' + s.name]; }), Subjects.current);
+  subject.addEventListener('change', function () {
+    if (!UI.leave()) { subject.value = Subjects.current; return; }
+    Subjects.current = subject.value;
+    Object.assign(Lesson, { editing: null, plan: null, candidates: null });
+    UI.show('subject');
+  });
+  root.appendChild(UI.box('row', [UI.field('과목', subject)]));
+  const panels = { materials: materialsPanel, works: worksPanel, write: writePanel, pack: function () { return packagePanel('세특', Subjects.current); } };
+  root.appendChild(panels[Subjects.tab]());
 }
 
 function subjectForm() {

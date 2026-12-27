@@ -137,6 +137,11 @@ App.Style = (function () {
     return view(args);
   }
 
+  /* 베껴 쓰기 검사에 쓸 예시 글 */
+  function textsOf(area, subjectId) {
+    return examplesOf(area, subjectId ? [subjectId, ''] : ['']).map(function (e) { return e['예시글']; });
+  }
+
   /* ---------- 문안 요청에 넣을 문체 자료 ---------- */
 
   function pieces(text) {
@@ -188,6 +193,6 @@ App.Style = (function () {
 
   return {
     keyOf: keyOf, view: view, preview: preview, add: add, remove: remove, saveCard: saveCard, putCard: putCard,
-    forWriting: forWriting, addTest: addTest, removeTest: removeTest
+    textsOf: textsOf, forWriting: forWriting, addTest: addTest, removeTest: removeTest
   };
 })();

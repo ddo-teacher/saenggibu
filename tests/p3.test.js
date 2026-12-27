@@ -78,7 +78,7 @@ test('지시문이 AI_RULES 문서와 같다', () => {
   const md = fs.readFileSync(path.join(ROOT, 'docs/AI_RULES.md'), 'utf8');
   const App = {};
   new Function('App', fs.readFileSync(path.join(ROOT, 'src/server/Prompts.js'), 'utf8'))(App);
-  const titles = { common: '## 1. 공통 지시문', 세특: '### 세특', 자율활동: '### 자율활동', 행특: '### 행특', revise: '### 고치기', style: '## 4. 문체 카드' };
+  const titles = { common: '## 1. 공통 지시문', 세특: '### 세특', 자율활동: '### 자율활동', 행특: '### 행특', revise: '### 고치기', style: '## 4. 문체 카드', factcheck: '### 사실 점검', materials: '### 평가계획서 정리', candidates: '## 6. 관찰 기록이 없는' };
   Object.entries(titles).forEach(([key, title]) => {
     assert.strictEqual(App.Prompts[key], md.slice(md.indexOf(title)).match(/```\n([\s\S]*?)\n```/)[1], key);
   });
@@ -200,6 +200,7 @@ test('근거 없는 문장·금지 표현·분량은 표시하고, 걸린 학생
     o.results[0].sentences = [{ text: '토익 점수가 오름.', evidence: [] }, { text: words(140), evidence: ['O1', 'O99'] }];
     o.results[1].sentences[0].text = '짧게 씀.';
     o.results[1].missing = ['발표 주제'];
+    o.results[2].sentences[0].text = words(98).replace(/가나다라/g, '마바사아');
   }) });
   const problems = gas.drafts().TEST1.problems.join('\n');
   ['근거 없음', '금지 표현: 토익', '없는 근거 번호', '자 줄일 것'].forEach((w) => assert.ok(problems.includes(w), w));

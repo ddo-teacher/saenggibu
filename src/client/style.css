@@ -89,3 +89,15 @@ th { color: var(--color-muted); font-size: 14px; }
   .page { padding: var(--space-2); }
   .plain, .chip, .tab, .action, .check { min-height: 44px; }
 }
+.desk { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); align-items: start; }
+.people.wide { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.person small { display: block; font-weight: normal; }
+.proof { margin: var(--space-2) 0; padding: var(--space-1) var(--space-2); border-left: 3px solid var(--color-line); }
+.proof p { margin: 0; }
+.proof.on { background: var(--color-main-soft); border-color: var(--color-main); }
+.sentence { display: block; width: 100%; margin: var(--space-1) 0; padding: var(--space-2); border: 1px solid transparent; border-radius: 4px; background: none; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.sentence:hover { background: var(--color-bg); }
+.sentence[aria-pressed="true"] { background: var(--color-main-soft); border-color: var(--color-main); }
+.sentence.warn { border-left: 3px solid var(--color-bad); }
+.works th { min-width: 110px; white-space: normal; vertical-align: bottom; }
+@media (max-width: 900px) { .desk { grid-template-columns: minmax(0, 1fr); } }

@@ -4,6 +4,14 @@ const UI = {
   data: null,
   current: 'home',
   turn: 0,
+  dirty: false,
+
+  /* 저장하지 않은 내용이 있으면 떠나도 되는지 묻는다. */
+  leave: function () {
+    if (UI.dirty && !confirm('저장하지 않은 내용이 있습니다. 버리고 이동할까요?')) return false;
+    UI.dirty = false;
+    return true;
+  },
 
   /* 서버 기능 부르기 */
   call: function (name, args) {
@@ -179,6 +187,11 @@ const UI = {
 
   changeTerm: async function () {
     const before = UI.state;
+    if (!UI.leave()) {
+      document.getElementById('year').value = before.year;
+      document.getElementById('semester').value = before.semester;
+      return;
+    }
     const args = {
       year: document.getElementById('year').value,
       semester: document.getElementById('semester').value
@@ -226,11 +239,12 @@ const UI = {
   start: async function () {
     const menu = document.getElementById('menu');
     PAGES.forEach(function (p) {
-      const button = UI.button(p.title, function () { UI.show(p.id); });
+      const button = UI.button(p.title, function () { if (UI.leave()) UI.show(p.id); });
       button.className = '';
       button.dataset.id = p.id;
       menu.appendChild(button);
     });
+    window.addEventListener('beforeunload', function (e) { if (UI.dirty) e.preventDefault(); });
     document.getElementById('year').addEventListener('change', UI.changeTerm);
     document.getElementById('semester').addEventListener('change', UI.changeTerm);
     try {

@@ -92,8 +92,13 @@ App.Subjects = (function () {
     return R.withLock(function () {
       requireOpen(args.id, String(args.year));
       const has = R.list('관찰').some(function (o) { return o['과목ID'] === args.id; });
+      const written = R.list('문안').some(function (d) { return d['과목ID'] === args.id; });
+      if (written) throw new Error('문안이 있는 과목은 삭제할 수 없습니다.');
       if (has) throw new Error('관찰 기록이 있는 과목은 삭제할 수 없습니다.');
       R.remove('수강', R.list('수강').filter(function (e) { return e['과목ID'] === args.id; }));
+      ['과목자료', '수행기록'].forEach(function (name) {
+        R.remove(name, R.list(name).filter(function (m) { return m['과목ID'] === args.id; }));
+      });
       R.remove('과목', R.list('과목').filter(function (s) { return s['과목ID'] === args.id; }));
     });
   }
