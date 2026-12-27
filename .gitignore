@@ -60,3 +60,6 @@ desktop.ini
 node_modules/
 .vscode/
 .idea/
+
+# --- 앱에서 내려받은 백업 (학생 정보 있음) ---
+생기부백업*.json

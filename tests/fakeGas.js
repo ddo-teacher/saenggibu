@@ -7,7 +7,7 @@ const zlib = require('zlib');
 const ROOT = path.join(__dirname, '..');
 
 class Sheet {
-  constructor(name) { this.name = name; this.data = []; this.hidden = false; }
+  constructor(name) { this.name = name; this.data = []; this.hidden = false; this.maxRows = 1000; }
   getLastRow() {
     for (let r = this.data.length; r > 0; r--) if (this.data[r - 1].some((v) => v !== '')) return r;
     return 0;
@@ -18,13 +18,16 @@ class Sheet {
       return max;
     }, 0);
   }
-  getMaxRows() { return 1000; }
+  getMaxRows() { return this.maxRows; }
+  insertRowsAfter(_, count) { this.maxRows += count; }
   setFrozenRows() {}
   hideSheet() { this.hidden = true; }
   deleteRows(start, count) { this.data.splice(start - 1, count); }
   getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
   getRange(row, col, rows, cols) {
     const sheet = this;
+    if (row + rows - 1 > this.maxRows) throw new Error('시트의 줄 수를 넘음');
+    if (rows < 1 || cols < 1) throw new Error('빈 범위');
     const range = {
       getValues: () => Array.from({ length: rows }, (_, r) =>
         Array.from({ length: cols }, (_, c) => (sheet.data[row - 1 + r] || [])[col - 1 + c] ?? '')),
@@ -34,6 +37,7 @@ class Sheet {
           const at = row - 1 + r;
           while (sheet.data.length <= at) sheet.data.push([]);
           line.forEach((v, c) => {
+            if (/^[=+]/.test(v)) throw new Error('글이 수식으로 바뀜: ' + v);
             if (String(v).length > 50000) throw new Error('셀 한도 초과');
             while (sheet.data[at].length < col + c) sheet.data[at].push('');
             sheet.data[at][col - 1 + c] = v;
@@ -41,6 +45,7 @@ class Sheet {
         });
         return range;
       },
+      clearContent: () => range.setValues(Array.from({ length: rows }, () => Array(cols).fill(''))),
       setNumberFormat: () => range,
       setFontWeight: () => range
     };

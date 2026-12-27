@@ -3,12 +3,21 @@
     "server/Schema.js",
     "server/Repo.js",
     "server/Setup.js",
+    "server/Roster.js",
+    "server/Subjects.js",
+    "server/Observations.js",
+    "server/Backup.js",
+    "server/TestData.js",
     "server/Api.js"
   ],
   "client": [
     "client/index.html",
     "client/style.css",
     "client/core.js",
+    "client/pages/students.js",
+    "client/pages/subjects.js",
+    "client/pages/observations.js",
+    "client/pages/settings.js",
     "client/pages.js"
   ]
 }

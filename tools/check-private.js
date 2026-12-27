@@ -16,7 +16,7 @@ const RULES = [
   ['API 키·토큰', /AIza[A-Za-z0-9_-]{30,}|sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|ya29\.[A-Za-z0-9_-]{20,}/],
   ['비밀 열쇠', /-----BEGIN [A-Z ]*PRIVATE KEY-----/]
 ];
-const BLOCKED = /(^|\/)(design|requests|results|images|saenggibu-work)\/|(^|\/)\.env|\.clasp(rc)?\.json$|\.(xls[xmb]?|csv|tsv|hwpx?|pdf|docx?|png|jpe?g|gif|bmp|webp|tiff?|hei[cf]|key|pem|p12|pfx)$/i;
+const BLOCKED = /(^|\/)(design|requests|results|images|saenggibu-work)\/|(^|\/)\.env|생기부백업|\.clasp(rc)?\.json$|\.(xls[xmb]?|csv|tsv|hwpx?|pdf|docx?|png|jpe?g|gif|bmp|webp|tiff?|hei[cf]|key|pem|p12|pfx)$/i;
 
 function scan(path, text) {
   const found = [];
