@@ -16,6 +16,7 @@ App.start = function (info, files) {
       years: App.years(),
       year: s['현재학년도'] || '',
       semester: s['현재학기'] || '',
+      school: s['학교명'] || '',
       version: info.version,
       wantedVersion: info.wantedVersion,
       fallback: info.fallback,
@@ -30,6 +31,13 @@ App.start = function (info, files) {
     App.Repo.withLock(function () {
       App.Repo.saveSettings({ '현재학년도': year, '현재학기': semester }, false);
     });
+    return getState();
+  }
+
+  function saveSchool(args) {
+    const names = String(args.school || '').split(',').map(function (s) { return s.normalize('NFC').trim(); }).filter(Boolean);
+    if (names.some(function (n) { return n.length < 3 || n.length > 40; })) throw new Error('학교명은 3~40자로 적어 주세요.');
+    App.Repo.withLock(function () { App.Repo.saveSettings({ '학교명': names.join(', ') }, false); });
     return getState();
   }
 
@@ -75,6 +83,11 @@ App.start = function (info, files) {
     editObservation: change(App.Observations.edit),
     removeObservation: change(App.Observations.remove),
     saveKeywords: change(App.Observations.saveKeywords),
+    getWork: App.AiGateway.getWork,
+    previewPackage: App.AiGateway.preview,
+    createPackage: App.AiGateway.create,
+    importResult: App.AiGateway.importResult,
+    saveSchool: saveSchool,
     createTestData: change(App.TestData.create),
     removeTestData: change(App.TestData.remove),
     createBackup: function () { return App.Backup.create(info.version); },

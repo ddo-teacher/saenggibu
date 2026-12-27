@@ -6,6 +6,12 @@
     "server/Roster.js",
     "server/Subjects.js",
     "server/Observations.js",
+    "shared/check.js",
+    "server/Prompts.js",
+    "server/Rules.js",
+    "server/Mask.js",
+    "server/Drafts.js",
+    "server/AiGateway.js",
     "server/Backup.js",
     "server/TestData.js",
     "server/Api.js"
@@ -17,6 +23,7 @@
     "client/pages/students.js",
     "client/pages/subjects.js",
     "client/pages/observations.js",
+    "client/pages/packages.js",
     "client/pages/settings.js",
     "client/pages.js"
   ]

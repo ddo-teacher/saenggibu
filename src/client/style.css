@@ -74,6 +74,9 @@ textarea { display: block; width: 100%; padding: var(--space-2); }
 fieldset { min-width: 0; margin: var(--space-2) 0; padding: var(--space-2); border: 1px solid var(--color-line); border-radius: 4px; }
 .tones { margin: 0; padding: 0; border: 0; }
 .tones legend { padding: 0; color: var(--color-muted); font-size: 14px; }
+.list { max-height: 320px; overflow-y: auto; margin: var(--space-2) 0; }
+.list .check { display: flex; }
+.notes { min-width: 200px; white-space: normal; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--color-line); text-align: left; white-space: nowrap; }

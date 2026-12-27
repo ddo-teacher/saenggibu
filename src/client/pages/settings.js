@@ -3,7 +3,7 @@ const Restore = { data: null, preview: null };
 
 function settingsPage(root) {
   root.append(setupPanel());
-  if (UI.state.ready) root.append(backupPanel(), testPanel());
+  if (UI.state.ready) root.append(schoolPanel(), backupPanel(), testPanel());
 }
 
 function setupPanel() {
@@ -29,11 +29,32 @@ function setupPanel() {
   ]);
 }
 
+function schoolPanel() {
+  const school = UI.input(UI.state.school, { maxLength: 200 });
+  return UI.panel('가릴 학교명', [
+    UI.el('p', '클로드에 보내기 전에 관찰 기록 속 학교명을 가립니다. 줄여 부르는 이름도 쉼표로 이어 적으세요. 시트에만 저장됩니다.', 'muted'),
+    UI.box('row', [UI.field('학교명', school), UI.button('학교명 저장', async function (b) {
+      b.disabled = true;
+      try {
+        UI.setState(await UI.call('saveSchool', { school: school.value }));
+        UI.say('학교명을 저장했습니다.');
+      } catch (e) {
+        UI.say(e.message, true);
+      }
+      b.disabled = false;
+    }, 'action')])
+  ]);
+}
+
 async function downloadBackup() {
   const data = await UI.call('createBackup');
+  saveFile('생기부백업_' + data.createdAt.replace(' ', '_').replace(/:/g, '') + '.json', JSON.stringify(data));
+}
+
+function saveFile(name, text) {
   const link = UI.el('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-  link.download = '생기부백업_' + data.createdAt.replace(' ', '_').replace(/:/g, '') + '.json';
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  link.download = name;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -112,7 +133,7 @@ function restorePreview() {
 
 function testPanel() {
   return UI.panel('가상 학생', [
-    UI.el('p', '1학년 99반에 가상 학생 10명과 「가상 과목」을 만들어 시험합니다. 지울 때 실제 학생의 자료는 바꾸지 않습니다.', 'muted'),
+    UI.el('p', '1학년 99반에 가상 학생 10명과 「가상 과목」, 예시 관찰 기록을 만들어 시험합니다. 지울 때 실제 학생의 자료는 바꾸지 않습니다.', 'muted'),
     UI.box('row', [
       UI.button('가상 학생 10명 만들기', function (b) {
         UI.change(b, 'createTestData', {}, '가상 학생 10명과 가상 과목을 만들었습니다.');

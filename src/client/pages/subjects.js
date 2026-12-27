@@ -1,9 +1,9 @@
-/* 세특 메뉴: 지금은 과목 등록과 수강 학생만 다룬다. 문안 작성은 P5에서 만든다. */
+/* 세특 메뉴: 과목 등록과 수강 학생. 클로드와 주고받기는 packages.js에 있다. */
 const Subjects = { editing: null, choosing: null };
 
 function subjectsPage(root) {
   root.append(subjectForm(), subjectList());
-  root.appendChild(UI.el('p', '세특 문안 작성은 준비 중입니다.', 'muted'));
+  root.appendChild(packagePanel('세특'));
 }
 
 function subjectForm() {
