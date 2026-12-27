@@ -1,0 +1,62 @@
+# 이 저장소는 Public(누구나 볼 수 있음)이다.
+# 학생 정보, 키, 시트 주소가 든 파일은 절대 올리지 않는다.
+
+# --- 올리지 않는 폴더 ---
+design/
+requests/
+results/
+images/
+saenggibu-work/
+
+# --- 문서·자료 파일 (학생 정보가 들어 있을 수 있음) ---
+*.[xX][lL][sS]
+*.[xX][lL][sS][xXmMbB]
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[hH][wW][pP]
+*.[hH][wW][pP][xX]
+*.[pP][dD][fF]
+*.[dD][oO][cC]
+*.[dD][oO][cC][xX]
+
+# --- 이미지 파일 ---
+*.[pP][nN][gG]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[gG][iI][fF]
+*.[bB][mM][pP]
+*.[wW][eE][bB][pP]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[hH][eE][iI][cC]
+*.[hH][eE][iI][fF]
+*.[sS][vV][gG]
+*.[iI][cC][oO]
+
+# --- 키·환경설정 파일 ---
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+client_secret*
+service-account*.json
+token.json
+.clasp.json
+.clasprc.json
+.claude/settings.local.json
+
+# --- 컴퓨터가 자동으로 만드는 파일 ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+~$*
+node_modules/
+.vscode/
+.idea/
