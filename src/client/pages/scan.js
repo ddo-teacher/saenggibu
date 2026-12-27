@@ -7,6 +7,7 @@ const PDF_FILES = [
   ['pdf.worker.min.js', 'sha512-BbrZ76UNZq5BhH7LL7pn9A4TKQpQeNCHOo65/akfelcIBbcVvYWOFQKPXIrykE3qZxYjmDX573oa4Ywsc7rpTw=='],
   ['pdf.min.js', 'sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==']
 ];
+const PDF_CMAPS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/';
 const SCAN_MAX = 60;
 const SCAN_SIDE = 2200;
 const Scan = {};
@@ -37,6 +38,17 @@ async function scanPdfTool() {
   return window.pdfjsLib;
 }
 
+/* 한글 글꼴의 글자표는 pdf.js와 같은 버전의 자료만 내려받는다. */
+async function openPdf(file) {
+  const lib = await scanPdfTool();
+  const data = new Uint8Array(await file.arrayBuffer());
+  try {
+    return await lib.getDocument({ data: data, isEvalSupported: false, cMapUrl: PDF_CMAPS, cMapPacked: true }).promise;
+  } catch (e) {
+    throw new Error('PDF를 열지 못했습니다: ' + file.name + ' (암호가 걸려 있으면 풀고 다시 올려 주세요)');
+  }
+}
+
 function scanCanvas(width, height) {
   const canvas = UI.el('canvas');
   canvas.width = Math.max(1, Math.round(width));
@@ -55,14 +67,7 @@ async function scanLoad(files) {
   const list = Array.from(files).sort(function (a, b) { return a.name.localeCompare(b.name, 'ko', { numeric: true }); });
   for (const f of list) {
     if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
-      const lib = await scanPdfTool();
-      const data = new Uint8Array(await f.arrayBuffer());
-      let pdf;
-      try {
-        pdf = await lib.getDocument({ data: data, isEvalSupported: false }).promise;
-      } catch (e) {
-        throw new Error('PDF를 열지 못했습니다: ' + f.name + ' (암호가 걸려 있으면 풀고, 안 되면 JPG로 저장해 올려 주세요)');
-      }
+      const pdf = await openPdf(f);
       try {
         for (let n = 1; n <= pdf.numPages; n++) {
           UI.say('쪽을 나누는 중입니다. ' + n + ' / ' + pdf.numPages);

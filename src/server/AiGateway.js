@@ -235,6 +235,44 @@ App.AiGateway = (function () {
     });
   }
 
+  /* 등록한 기재요령에서 규정이 있을 만한 쪽을 골라 정리를 부탁한다. 공개 문서지만 등록된 이름과 같은 글자는 가린다. */
+  function createRules(args) {
+    const year = String(args.year);
+    return R.withLock(function () {
+      const mask = App.Mask.prepare();
+      const made = App.RuleDoc.parts(year, args.pages).map(function (part) {
+        const pack = {
+          packageId: nextPackageId(), kind: 'rules', area: '기재규정', instructions: App.Prompts.rules,
+          pages: part.map(function (p) { return { page: p.page, text: hideNames(mask, p.text) }; })
+        };
+        if (mask.findName(pack.pages)) throw new Error('이름이나 학교명이 남아 있어 요청을 만들지 않았습니다.');
+        const pages = part.map(function (p) { return p.page; });
+        R.insert('꾸러미', [{
+          '꾸러미ID': pack.packageId, '종류': 'rules', '상태': '대기', '근거버전': '',
+          '학생코드연결JSON': JSON.stringify({ area: '기재규정', year: year, pages: pages, students: {} })
+        }]);
+        return { packageId: pack.packageId, pages: pages, text: chatText(pack) };
+      });
+      return { made: made };
+    });
+  }
+
+  function hideNames(mask, text) {
+    return mask.text(text, '', function () { return 'mask'; }).text;
+  }
+
+  function importRules(row, link, answer) {
+    if (row['상태'] === '완료') throw new Error('이미 가져온 결과입니다. 다시 하려면 새 요청을 만들어 주세요.');
+    const all = App.RuleDoc.pages(link.year);
+    const mask = App.Mask.prepare();
+    const known = {};
+    /* 가려서 보낸 글과 원래 글 가운데 어느 쪽을 인용해도 찾을 수 있게 한다. */
+    link.pages.forEach(function (p) { if (all[p]) known[p] = all[p] + '\n' + hideNames(mask, all[p]); });
+    const n = App.Rules.addFound(link.year, answer.results, known);
+    R.update('꾸러미', [{ i: row._i, values: { '상태': '완료', '가져온일시': R.now() } }]);
+    return { packageId: row['꾸러미ID'], saved: n.saved, report: n.report };
+  }
+
   /*
    * 과목 단위 요청. 평가계획서 정리(materials)와 기록이 없는 학생용 후보(candidates).
    * 이름인지 물어볼 낱말이 있으면 요청 대신 ask를 돌려준다.
@@ -421,6 +459,7 @@ App.AiGateway = (function () {
           report: [{ name: row['종류'] === 'candidates' ? '후보 문장' : '수업 자료', state: n.saved + '개 저장됨', notes: n.skipped ? ['형식이 다르거나 이미 있는 ' + n.skipped + '개는 뺐습니다.'] : [] }]
         };
       }
+      if (row['종류'] === 'rules') return importRules(row, link, answer);
       if (row['종류'] === 'transcribe') return importTranscript(row, link, answer);
       const key = App.Work.keyOf(link);
       if (row['종류'] === 'factcheck') return importFacts(row, link, key, answer);
@@ -552,5 +591,5 @@ App.AiGateway = (function () {
     return { packageId: row['꾸러미ID'], saved: saved, report: report };
   }
 
-  return { preview: preview, create: create, createStyle: createStyle, createSubject: createSubject, createTranscribe: createTranscribe, importResult: importResult };
+  return { preview: preview, create: create, createStyle: createStyle, createSubject: createSubject, createTranscribe: createTranscribe, createRules: createRules, importResult: importResult };
 })();

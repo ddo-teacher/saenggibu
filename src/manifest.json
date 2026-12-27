@@ -8,6 +8,7 @@
     "server/Observations.js",
     "shared/check.js",
     "server/Prompts.js",
+    "server/RuleDoc.js",
     "server/Rules.js",
     "server/Mask.js",
     "server/Style.js",

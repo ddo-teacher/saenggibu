@@ -107,3 +107,6 @@ th { color: var(--color-muted); font-size: 14px; }
 .compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); align-items: start; }
 .compare textarea { min-height: 160px; }
 @media (max-width: 700px) { .compare, .crops { grid-template-columns: minmax(0, 1fr); } }
+.drop { padding: var(--space-3); border: 2px dashed var(--color-line); border-radius: 6px; text-align: center; }
+.drop.on { border-color: var(--color-main); background: var(--color-main-soft); }
+.source { padding: var(--space-2); border-left: 3px solid var(--color-line); background: var(--color-bg); white-space: pre-wrap; }

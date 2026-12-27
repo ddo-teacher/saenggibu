@@ -74,11 +74,11 @@ App.Rules = (function () {
     const year = String(args.year);
     const real = rowsOf(year).filter(function (r) { return !isTest(r); });
     return {
-      areas: AREAS, types: TYPES, hasDefaults: !!DEFAULTS[year],
+      doc: App.RuleDoc.info(year), areas: AREAS, types: TYPES, hasDefaults: !!DEFAULTS[year],
       rows: real.map(function (r) {
         return {
           id: r['규정ID'], area: r['영역'], type: r['종류'], text: r['내용'], maxChars: r['최대글자'],
-          maxBytes: r['최대바이트'], page: r['근거쪽'], approved: r['승인일시'], unsure: r['내용'].indexOf(UNSURE) >= 0
+          maxBytes: r['최대바이트'], page: basis(r['근거쪽']).page, quote: basis(r['근거쪽']).quote, approved: r['승인일시'], unsure: r['내용'].indexOf(UNSURE) >= 0
         };
       }).sort(function (a, b) {
         return AREAS.indexOf(a.area) - AREAS.indexOf(b.area) || TYPES.indexOf(a.type) - TYPES.indexOf(b.type);
@@ -91,6 +91,18 @@ App.Rules = (function () {
         };
       })
     };
+  }
+
+  /* 근거쪽 칸에는 「PDF 112쪽 | 원문에서 옮긴 문장」처럼 쪽과 인용을 함께 둔다. */
+  function basis(cell) {
+    const at = cell.indexOf(' | ');
+    return at < 0 ? { page: cell, quote: '' } : { page: cell.slice(0, at), quote: cell.slice(at + 3) };
+  }
+
+  /* 쪽을 그대로 두면 인용도 남기고, 쪽을 바꾸면 인용은 뺀다. */
+  function basisCell(old, page) {
+    const text = String(page || '').replace(/\|/g, '/').trim();
+    return basis(old).quote && basis(old).page === text ? old : text;
   }
 
   function find(args) {
@@ -127,7 +139,7 @@ App.Rules = (function () {
       return !isTest(r) && r['규정ID'] !== args.id && r['종류'] === '한도' && r['영역'] === args.area;
     });
     if (same) throw new Error(args.area + '의 한도가 이미 있습니다. 있는 줄을 고쳐 주세요.');
-    const values = toRecord(year, args.id, [args.area, args.type, text, limit ? args.maxChars : '', limit ? args.maxBytes : '', String(args.page || '').trim()]);
+    const values = toRecord(year, args.id, [args.area, args.type, text, limit ? args.maxChars : '', limit ? args.maxBytes : '', basisCell(args.id ? find(args)['근거쪽'] : '', args.page)]);
     values['승인일시'] = '';
     if (args.id) { R.update('기재규정', [{ i: find(args)._i, values: values }]); return; }
     values['규정ID'] = R.idMaker('기재규정', '규정ID', 'R')();
@@ -139,7 +151,7 @@ App.Rules = (function () {
     const page = String(args.page || '').trim();
     if (row['내용'].indexOf(UNSURE) >= 0) throw new Error('「고치기」로 원문의 내용을 적고 "' + UNSURE + '" 표시를 지운 뒤 승인해 주세요.');
     if (!page || page.length > 40) throw new Error('기재요령의 근거 쪽을 적어 주세요.');
-    R.update('기재규정', [{ i: row._i, values: { '근거쪽': page, '승인일시': R.now() } }]);
+    R.update('기재규정', [{ i: row._i, values: { '근거쪽': basisCell(row['근거쪽'], page), '승인일시': R.now() } }]);
   });
 
   const unapprove = change(function (args) {
@@ -148,8 +160,63 @@ App.Rules = (function () {
 
   const remove = change(function (args) { R.remove('기재규정', [find(args)]); });
 
+  /*
+   * 클로드가 기재요령에서 찾은 규정을 승인 전 상태로 넣는다. withLock 안에서 부른다.
+   * 인용한 문장이 원문에 없으면 넣지 않는다. 이미 있는 한도는 바꾸지 않고 다른 점만 알린다.
+   */
+  function addFound(year, results, known) {
+    const Doc = App.RuleDoc;
+    const text = {};
+    Object.keys(known).forEach(function (p) { text[p] = Doc.squash(known[p]); });
+    const rows = rowsOf(year).filter(function (r) { return !isTest(r); });
+    const nextId = R.idMaker('기재규정', '규정ID', 'R');
+    const added = [];
+    const changed = [];
+    const report = results.map(function (x) {
+      const s = x && typeof x === 'object' ? x : {};
+      const body = String(s.text || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+      const line = { name: (body ? String(s.area) + ' ' + String(s.type) + ' - ' : '') + (body || '빈 항목'), state: '넣지 않음', notes: [] };
+      const no = function (why) { line.notes.push(why); return line; };
+      const limit = s.type === '한도';
+      if (AREAS.indexOf(s.area) < 0 || TYPES.indexOf(s.type) < 0 || !body || body.length > 1000 || (limit && s.area === '공통')) return no('형식이 올바르지 않습니다.');
+      const quote = String(s.quote || '').normalize('NFC').replace(/\s+/g, ' ').replace(/\|/g, '/').trim().slice(0, 300);
+      const key = Doc.squash(quote);
+      const has = function (p) { return key.length >= 8 && !!text[p] && text[p].indexOf(key) >= 0; };
+      const page = has(String(s.page)) ? String(s.page) : Object.keys(text).find(has);
+      if (!page) return no('인용한 문장이 기재요령 원문에 없습니다. 필요하면 원문을 보고 직접 추가해 주세요.');
+      const where = 'PDF ' + page + '쪽 | ' + quote;
+      const number = function (v) { return Number(String(v === undefined || v === null ? '' : v).replace(/,/g, '')) || 0; };
+      const chars = number(s.maxChars);
+      const bytes = number(s.maxBytes) || chars * 3;
+      if (limit && !(chars > 0 && chars < 100000 && chars % 1 === 0 && bytes < 100000 && bytes % 1 === 0)) return no('한도의 글자 수를 읽지 못했습니다.');
+      const same = rows.concat(added).find(function (r) {
+        return r['영역'] === s.area && r['종류'] === s.type && (limit || Doc.squash(r['내용']) === Doc.squash(body));
+      });
+      if (same) {
+        if (limit && (Number(same['최대글자']) !== chars || Number(same['최대바이트']) !== bytes)) {
+          line.state = '확인 필요';
+          return no('원문에서 찾은 값은 ' + chars + '자, ' + bytes + '바이트(PDF ' + page + '쪽)인데 지금 줄은 ' + same['최대글자'] + '자, ' + same['최대바이트'] + '바이트입니다. 원문을 보고 맞는 값으로 고쳐 주세요.');
+        }
+        line.state = '이미 있음';
+        if (same._i !== undefined && !same['승인일시'] && !same['근거쪽']) {
+          same['근거쪽'] = where;
+          changed.push({ i: same._i, values: { '근거쪽': where } });
+          line.notes.push('원문의 쪽과 문장을 붙였습니다.');
+        }
+        return line;
+      }
+      added.push(toRecord(year, nextId(), [s.area, s.type, body, limit ? String(chars) : '', limit ? String(bytes) : '', where]));
+      line.state = '추가함';
+      if (limit && !number(s.maxBytes)) line.notes.push('바이트는 한글 1자 3바이트로 계산했습니다.');
+      return line;
+    });
+    R.update('기재규정', changed);
+    R.insert('기재규정', added);
+    return { saved: added.length + changed.length, report: report };
+  }
+
   return {
-    forArea: forArea, addTest: addTest,
+    addFound: addFound, forArea: forArea, addTest: addTest,
     view: view, addDefaults: addDefaults, save: save, approve: approve, unapprove: unapprove, remove: remove
   };
 })();
