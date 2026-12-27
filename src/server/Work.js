@@ -6,6 +6,7 @@ App.Work = (function () {
   const R = App.Repo;
   const AREAS = ['세특', '행특'];
   const CHECKS = ['내가 관찰·평가한 사실과 일치한다', '과장되거나 다른 학생의 내용이 섞이지 않았다'];
+  const NEGATIVE_CHECK = '부정적 기록과 반대로 읽히는 문장이 없다';
   const DONE = '검토 완료';
   const ENTERED = '나이스 입력 완료';
   const STALE = '관찰 기록이 바뀌기 전의 결과입니다. 바뀐 기록과 맞는지 확인하거나 다시 요청해 주세요.';
@@ -41,7 +42,8 @@ App.Work = (function () {
     R.list('관찰').forEach(function (o) {
       if (o['학년도'] !== key.year || o['영역'] !== key.area || o['과목ID'] !== key.subjectId) return;
       if (key.range !== '1년' && o['학기'] !== key.range) return;
-      put(o['학생ID'], { id: o['관찰ID'], text: o['내용'], tone: o['성향'], source: o['출처'], observed: true });
+      put(o['학생ID'], { id: o['관찰ID'], text: o['내용'], tone: o['성향'], source: o['출처'], observed: true,
+        date: o['날짜'], kind: o['분류'], semester: o['학기'] });
     });
     if (key.subjectId) {
       App.Materials.works(key.subjectId).forEach(function (w) {
@@ -102,8 +104,16 @@ App.Work = (function () {
     return {
       key: key, rules: rules, versions: versions, latest: latest, shapes: shapes, common: common, evidence: evidenceOf(key),
       limitOf: rules ? limits(key, rules) : null, mask: App.Mask.prepare(), materials: materials,
-      examples: App.Style.textsOf(key.area, key.subjectId)
+      examples: App.Style.textsOf(key.area, key.subjectId), sensitive: App.Mask.sensitive()
     };
+  }
+
+  /* 행특에서 교사가 더 확인할 것. 자동으로 판단할 수 없는 내용이다. */
+  function behaviorChecks(c, d) {
+    if (c.key.area !== '행특') return [];
+    const out = (c.evidence[d.studentId] || []).some(function (e) { return e.tone === '부정'; }) ? [NEGATIVE_CHECK] : [];
+    const word = c.sensitive(d.text);
+    return word ? out.concat('민감할 수 있는 내용("' + word + '")을 적어도 되는지 기재요령에서 확인했다') : out;
   }
 
   /*
@@ -129,7 +139,7 @@ App.Work = (function () {
       flags.forEach(function (f) { problems.push((i + 1) + '번째 문장 - ' + f); });
       return { text: s.text, evidence: alive, flags: flags, near: near };
     });
-    const out = Object.assign({}, d, { sentences: sentences, words: [] });
+    const out = Object.assign({}, d, { sentences: sentences, words: [], checks: CHECKS.concat(behaviorChecks(c, d)) });
     if (d.problems.indexOf(STALE) >= 0) problems.push(STALE);
     if (!c.rules) block('기재규정이 승인되지 않았습니다.');
     else {
@@ -160,12 +170,14 @@ App.Work = (function () {
     const style = App.Style.forWriting(key.area, key.subjectId, '', false);
     const levels = key.subjectId ? App.Materials.levels(key.subjectId) : {};
     return {
-      checks: CHECKS, materials: c.materials.length,
+      materials: c.materials.length,
       candidates: key.subjectId ? App.Materials.candidates(key.subjectId) : [],
       style: { card: !!style.card, examples: style.examples.length },
       limit: c.rules && { maxChars: c.rules.maxChars, maxBytes: c.rules.maxBytes, testOnly: c.rules.testOnly },
       students: studentsOf(key).map(function (s) {
-        const evidence = c.evidence[s.id] || [];
+        const evidence = (c.evidence[s.id] || []).map(function (e) {
+          return Object.assign({ sensitive: key.area === '행특' && c.sensitive(e.text) || '' }, e);
+        });
         return {
           id: s.id, name: s.name, place: { grade: s.grade, klass: s.klass, number: s.number }, level: levels[s.id] || '',
           count: evidence.filter(function (e) { return e.observed; }).length, evidence: evidence,
@@ -236,7 +248,7 @@ App.Work = (function () {
       App.Drafts.add(o.key, [{
         studentId: o.id, text: text, chars: size.chars, bytes: size.bytes, target: o.d ? o.d.target : o.c.rules ? o.c.rules.maxChars : 0,
         status: '수정 중', author: '교사수정',
-        extra: { sentences: sentences, missing: o.d ? o.d.missing : [], excluded: o.d ? o.d.excluded : [], problems: [] }
+        extra: { sentences: sentences, missing: o.d ? o.d.missing : [], excluded: o.d ? o.d.excluded : [], handling: o.d ? o.d.handling : {}, problems: [] }
       }]);
     });
     return get(args);
@@ -261,12 +273,12 @@ App.Work = (function () {
       const seen = inspect(o.c, Object.assign({}, o.d, { status: '수정 중' }));
       if (seen.blockers.length) throw new Error(seen.blockers[0]);
       const checks = args.checks || [];
-      if (!CHECKS.every(function (x, i) { return checks[i] === true; })) throw new Error('확인 항목을 모두 체크해 주세요.');
+      if (!seen.checks.every(function (x, i) { return checks[i] === true; })) throw new Error('확인 항목을 모두 체크해 주세요.');
       const notNames = args.notNames || [];
       const left = seen.words.find(function (w) { return notNames.indexOf(w) < 0; });
       if (left) throw new Error('"' + left + '"이 이름이 아닌지 확인해 주세요.');
       const time = R.now();
-      R.insert('검토기록', CHECKS.concat(seen.words.map(function (w) { return '이름 아님: ' + w; })).map(function (text) {
+      R.insert('검토기록', seen.checks.concat(seen.words.map(function (w) { return '이름 아님: ' + w; })).map(function (text) {
         return { '문안ID': o.d.docId, '버전': o.d.version, '확인항목': text, '확인일시': time };
       }));
       App.Drafts.mark(o.d.docId, o.d.version, function (extra) {

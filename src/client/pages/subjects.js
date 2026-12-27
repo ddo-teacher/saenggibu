@@ -24,7 +24,7 @@ function subjectsPage(root) {
     UI.show('subject');
   });
   root.appendChild(UI.box('row', [UI.field('과목', subject)]));
-  const panels = { materials: materialsPanel, works: worksPanel, write: writePanel, pack: function () { return packagePanel('세특', Subjects.current); } };
+  const panels = { materials: materialsPanel, works: worksPanel, write: function () { return writePanel('세특', Subjects.current); }, pack: function () { return packagePanel('세특', Subjects.current); } };
   root.appendChild(panels[Subjects.tab]());
 }
 

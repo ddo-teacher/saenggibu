@@ -117,7 +117,7 @@ function observationsPage(root) {
   const students = obsStudents(t);
   const target = UI.select(obsTargets().map(function (x) { return [x.key, x.label]; }), t.key);
   target.addEventListener('change', function () {
-    if (obsLeave()) Object.assign(Obs, { target: target.value, keyword: '', picked: {}, editKeywords: false });
+    if (obsLeave()) Object.assign(Obs, { target: target.value, kind: '', keyword: '', picked: {}, editKeywords: false });
     UI.show('observations');
   });
   const mode = function (id, text) {
@@ -142,6 +142,12 @@ function observationsPage(root) {
   root.append(Obs.mode === 'one' ? obsOne(t, students) : obsAll(t, students), obsKeywordPanel(t));
 }
 
+/* 행특은 분류가 다르다. 예전에 고른 분류가 목록에 없으면 함께 보여 준다. */
+function obsKinds(area, now) {
+  const list = area === '행특' ? UI.data.options.behaviorKinds : UI.data.options.kinds;
+  return [['', '없음']].concat(now && list.indexOf(now) < 0 ? [now] : [], list);
+}
+
 function obsChoices() {
   const radios = UI.el('fieldset', undefined, 'tones');
   radios.appendChild(UI.el('legend', '성향'));
@@ -153,7 +159,7 @@ function obsChoices() {
     label.append(radio, tone);
     radios.appendChild(label);
   });
-  const kind = UI.select([['', '없음']].concat(UI.data.options.kinds), Obs.kind);
+  const kind = UI.select(obsKinds(obsTarget().area), Obs.kind);
   kind.addEventListener('change', function () { Obs.kind = kind.value; });
   const date = UI.input(Obs.date, { type: 'date' });
   date.addEventListener('change', function () { Obs.date = date.value; });
@@ -240,7 +246,7 @@ function obsEditItem(o) {
   text.rows = 2;
   text.value = o.text;
   const tone = UI.select(UI.data.options.tones, o.tone);
-  const kind = UI.select([['', '없음']].concat(UI.data.options.kinds), o.kind);
+  const kind = UI.select(obsKinds(o.area, o.kind), o.kind);
   const date = UI.input(o.date, { type: 'date' });
   return UI.box('item', [
     UI.field('내용', text),

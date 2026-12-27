@@ -29,7 +29,7 @@ App.TestData = (function () {
           rows.push({
             '관찰ID': 'O' + stamp + 'test' + n, '학년도': year, '학기': semester, '학생ID': s['학생ID'],
             '영역': a ? '세특' : '행특', '과목ID': a ? subject : '', '내용': bad ? t.slice(1) : t,
-            '성향': bad ? '부정' : '긍정', '출처': '직접입력'
+            '날짜': t === '-과제를 자주 늦게 냄' ? year + (semester === '1' ? '-05-15' : '-10-15') : '', '성향': bad ? '부정' : '긍정', '출처': '직접입력'
           });
         });
       });

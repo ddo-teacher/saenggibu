@@ -251,7 +251,9 @@ test('예시 기록으로 10명의 꾸러미를 만들 수 있고, 위험한 기
   const gas = ready();
   gas.sheet('관찰').data.push(...gas.samples);
   const ids = Array.from({ length: 10 }, (_, i) => 'TEST' + (i + 1));
-  const p = gas.pack(ids);
+  gas.no('createPackage', { studentIds: ids }, /박가상: 부정적 기록/);
+  const handling = Object.fromEntries(gas.ok('previewPackage', { studentIds: ids }).students.flatMap((x) => x.negatives.map((n) => [n.ref, n.handling])));
+  const p = gas.pack(ids, { handling });
   assert.strictEqual(p.count, 10);
   assert.ok(p.file.includes('[다른학생1]에게 정리 방법을'));
   assert.ok(!p.file.includes('병원'));

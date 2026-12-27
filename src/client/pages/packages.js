@@ -1,17 +1,30 @@
 /*
  * 클로드와 주고받기. 세특과 행특 메뉴에서 함께 쓴다.
- * 세특의 문안은 write.js에서 검토한다. 행특의 검토 화면은 P7에서 만든다.
+ * 문안은 write.js에서 검토한다.
  */
 const Pack = { size: 5 };
 
 function packReset(area, subjectId) {
   Object.assign(Pack, {
-    area: area, subjectId: subjectId, kind: 'draft', target: '', picked: null, preview: null, decisions: {}, asks: {}, made: [], report: null, answer: ''
+    area: area, subjectId: subjectId, kind: 'draft', target: '', picked: null, preview: null, decisions: {}, asks: {}, made: [], report: null, answer: '',
+    handling: {}, changed: false, agreed: false, scenes: {}
   });
 }
 
+/* 행특 메뉴 */
+const Behavior = { tab: 'pack' };
+
 function behaviorPage(root) {
-  root.appendChild(packagePanel('행특', ''));
+  root.append(UI.box('chips', [['pack', '1. 클로드 요청'], ['write', '2. 문안 검토']].map(function (t) {
+    const b = UI.button(t[1], function () {
+      if (!UI.leave()) return;
+      Behavior.tab = t[0];
+      UI.show('behavior');
+    }, 'tab');
+    b.setAttribute('aria-pressed', String(Behavior.tab === t[0]));
+    return b;
+  })), UI.el('p', '담임반 학생의 1·2학기 행특 기록을 함께 씁니다. 기록은 「관찰 기록」에서 「행특 - 담임반」을 골라 넣습니다.', 'muted'),
+  Behavior.tab === 'write' ? writePanel('행특', '') : packagePanel('행특', ''));
 }
 
 function packagePanel(area, subjectId) {
@@ -23,7 +36,7 @@ function packagePanel(area, subjectId) {
 
 function packArgs(more) {
   return Object.assign(UI.term(), {
-    area: Pack.area, subjectId: Pack.subjectId, kind: Pack.kind, targetChars: Pack.target, decisions: Pack.decisions, asks: Pack.asks
+    area: Pack.area, subjectId: Pack.subjectId, kind: Pack.kind, targetChars: Pack.target, decisions: Pack.decisions, asks: Pack.asks, handling: Pack.handling
   }, more);
 }
 
@@ -36,7 +49,6 @@ async function packLoad(root) {
     if (Pack.preview) root.appendChild(packPreview(work, redraw));
     else {
       root.append(packRequest(work, redraw), packImport(redraw));
-      if (Pack.area === '행특') root.appendChild(packDrafts(work));
     }
   } catch (e) {
     root.replaceChildren(UI.el('p', '불러오지 못했습니다. ' + e.message, 'bad'));
@@ -94,8 +106,7 @@ function packRequest(work, redraw) {
     if (!order.length) { UI.say('학생을 골라 주세요.', true); return; }
     b.disabled = true;
     try {
-      Pack.decisions = {};
-      Pack.asks = {};
+      Object.assign(Pack, { decisions: {}, asks: {}, handling: {}, changed: false, agreed: false, scenes: {} });
       Pack.preview = await UI.call('previewPackage', packArgs({ studentIds: order }));
       Pack.made = [];
       UI.say('');
@@ -122,8 +133,28 @@ function packPreview(work, redraw) {
       return n + e.suspects.filter(function (x) { return !Pack.decisions[e.ref + '|' + x.word]; }).length;
     }, 0);
   };
-  const make = UI.button('', async function (b) {
+  const negatives = Pack.kind === 'factcheck' ? [] : students.reduce(function (all, s) {
+    return all.concat(s.negatives.map(function (n) { return { id: s.id, name: s.name, item: n }; }));
+  }, []);
+  const undecided = negatives.some(function (n) { return !n.item.decided; });
+  const waiting = function () { return ready.filter(function (s) { return s.scenes.length && !Pack.scenes[s.id]; }).length; };
+  /* 처리 방식이나 기록을 바꾼 뒤, 바뀐 내용으로 다시 보여 준다. */
+  const again = async function (b) {
     b.disabled = true;
+    try {
+      Pack.preview = await UI.call('previewPackage', packArgs({ studentIds: students.map(function (s) { return s.id; }) }));
+      Pack.changed = false;
+      UI.say('');
+      redraw();
+    } catch (e) {
+      UI.say(e.message, true);
+      b.disabled = false;
+    }
+  };
+  const make = UI.button('', async function (b) {
+    if (Pack.changed) { again(b); return; }
+    b.disabled = true;
+    negatives.forEach(function (n) { Pack.handling[n.item.ref] = n.item.handling; });
     const ids = ready.map(function (s) { return s.id; });
     try {
       while (ids.length) {
@@ -147,19 +178,23 @@ function packPreview(work, redraw) {
   }, 'action');
   const refresh = function () {
     const n = open();
-    make.textContent = n ? '이름인지 고를 낱말 ' + n + '개가 남았습니다' : ready.length + '명의 요청 만들기';
-    make.disabled = n > 0 || !ready.length;
+    const left = Pack.changed ? '' : n ? '이름인지 고를 낱말 ' + n + '개가 남았습니다'
+      : undecided && !Pack.agreed ? '위의 「부정적 내용 확인」을 먼저 해 주세요'
+        : waiting() ? '특성이 보인 장면을 ' + waiting() + '명 더 확인해 주세요' : '';
+    make.textContent = Pack.changed ? '바꾼 방식으로 다시 보기' : left || ready.length + '명의 요청 만들기';
+    make.disabled = !Pack.changed && (!!left || !ready.length);
   };
   const line = function (e) { return maskedItem(e, Pack.decisions, refresh); };
   refresh();
   return UI.panel('보낼 내용 보기', [
     UI.el('p', '명단에 없는 사람의 이름은 앱이 찾지 못합니다. 이름이나 개인정보가 남아 있는지 직접 읽어 주세요.', 'bad')
-  ].concat(styleItems.length ? [UI.box('item', [UI.el('h3', '함께 보낼 문체·수업 자료')].concat(styleItems.map(line)))] : [], students.map(function (s) {
+  ].concat(negatives.length ? [packNegatives(negatives, undecided, refresh)] : [], styleItems.length ? [UI.box('item', [UI.el('h3', '함께 보낼 문체·수업 자료')].concat(styleItems.map(line)))] : [], students.map(function (s) {
     const part = UI.box('item', [UI.el('h3', s.name + (s.skip ? ' - 제외: ' + s.skip : ''))]);
     s.dropped.forEach(function (d) {
       part.appendChild(UI.el('p', '보내지 않음: ' + d.text + ' (민감한 내용 "' + d.word + '", 기재 가능 여부는 별도 규정 확인)', 'bad'));
     });
     if (!s.skip) {
+      if (s.scenes.length) part.appendChild(packScene(s, again, refresh));
       part.append.apply(part, s.evidence.map(line));
       if (s.current.length) part.append.apply(part, [UI.el('h3', '지금 문안')].concat(s.current.map(line)));
       s.problems.forEach(function (p) { part.appendChild(UI.el('p', '고칠 점: ' + p)); });
@@ -167,6 +202,62 @@ function packPreview(work, redraw) {
     }
     return part;
   }), [UI.box('row', [make, UI.button('돌아가기', function () { Pack.preview = null; Pack.asks = {}; redraw(); })])]));
+}
+
+/* 행특의 부정적 기록을 어떻게 쓸지 고르는 칸. 처음 쓰는 기록이 있으면 확인해야 요청을 만들 수 있다. */
+const HANDLING = [['순화', '순화해서 작성'], ['제외', '이번 글에서 제외'], ['사실 중심', '사실 중심으로 작성']];
+
+function packNegatives(list, undecided, refresh) {
+  const parts = [
+    UI.el('h3', '부정적 내용 확인 ' + list.length + '건'),
+    UI.el('p', '순화: 사실은 그대로 두고 표현을 부드럽게 씁니다. 사실 중심: 꾸미지 않고 관찰한 사실만 씁니다. 부정적 행동특성은 날짜별 누가 기록을 남겨 두는 것이 좋습니다.', 'muted')
+  ];
+  list.forEach(function (n) {
+    const e = n.item;
+    const dated = list.filter(function (x) { return x.id === n.id && x.item.date; }).length;
+    const choice = UI.select(HANDLING, e.handling);
+    choice.addEventListener('change', function () {
+      Pack.handling[e.ref] = choice.value;
+      Pack.changed = true;
+      refresh();
+    });
+    parts.push(UI.box('item negative', [
+      UI.el('p', n.name + ' - ' + e.text),
+      UI.el('p', (e.date ? '기록한 날짜 ' + e.date : '날짜 없음') + ' · 이 학생의 날짜 있는 부정적 기록 ' + dated + '건', e.date ? 'muted' : 'bad'),
+      UI.field('처리 방식', choice)
+    ]));
+  });
+  if (undecided) {
+    const agree = UI.check('처리 방식을 확인했습니다', Pack.agreed);
+    agree.box.addEventListener('change', function () { Pack.agreed = agree.box.checked; refresh(); });
+    parts.push(agree);
+  }
+  return UI.box('item', parts);
+}
+
+/* 성격 낱말만 있는 학생에게 장면을 먼저 묻는다. */
+function packScene(s, again, refresh) {
+  const text = UI.input('', { maxLength: 1000, placeholder: '실제로 본 장면' });
+  const none = UI.check('떠오르는 장면이 없음(짧게 작성)', Pack.scenes[s.id]);
+  none.box.addEventListener('change', function () { Pack.scenes[s.id] = none.box.checked; refresh(); });
+  return UI.box('item', [
+    UI.el('p', '성격을 나타내는 말만 있습니다(' + s.scenes.join(', ') + '). 이 특성이 보인 장면이 있나요?', 'bad'),
+    UI.box('entry', [UI.field(s.name + ' 학생의 장면', text), UI.button('기록에 추가', async function (b) {
+      if (!text.value.trim()) { UI.say('장면을 적어 주세요.', true); return; }
+      b.disabled = true;
+      try {
+        const r = await UI.call('saveObservations', { records: [Object.assign(UI.term(), {
+          id: obsNewId(), studentId: s.id, area: '행특', subjectId: '', text: text.value, tone: '긍정', kind: '있었던 일', date: '', source: '직접입력'
+        })] });
+        if (r.failed.length) throw new Error(r.failed[0].error);
+        refreshData();
+        again(b);
+      } catch (e) {
+        UI.say(e.message, true);
+        b.disabled = false;
+      }
+    })]), none
+  ]);
 }
 
 function packMade() {
@@ -189,7 +280,7 @@ function packMade() {
 
 /* 가린 글 한 줄과, 이름인지 고르는 칸 */
 function maskedItem(e, decisions, refresh) {
-  const box = UI.box('item', [UI.el('p', e.text)]);
+  const box = UI.box('item', [UI.el('p', e.text + (e.handling ? ' (부정 · ' + e.handling + ')' : ''))]);
   if (e.text !== e.original) box.appendChild(UI.el('p', '원래 글: ' + e.original, 'muted'));
   e.suspects.forEach(function (x) {
     const key = e.ref + '|' + x.word;
@@ -243,7 +334,7 @@ function packImport(redraw) {
     Pack.made = Pack.made.filter(function (p) {
       return !Pack.report.some(function (r) { return r.packageId === p.packageId && !r.error; });
     });
-    UI.say(failed ? '읽지 못한 결과가 있습니다. 아래 내용을 확인해 주세요.' : '결과를 가져왔습니다.' + (Pack.area === '세특' ? ' 「문안 검토」에서 읽고 고쳐 주세요.' : ''), failed);
+    UI.say(failed ? '읽지 못한 결과가 있습니다. 아래 내용을 확인해 주세요.' : '결과를 가져왔습니다.' + ' 「문안 검토」에서 읽고 고쳐 주세요.', failed);
     redraw();
   };
   files.addEventListener('change', async function () {
@@ -266,30 +357,4 @@ function packImport(redraw) {
     })));
   });
   return UI.panel('2. 결과 가져오기', parts);
-}
-
-/* ---------- 3. 가져온 초안 ---------- */
-
-function packDrafts(work) {
-  const list = work.students.filter(function (s) { return s.draft; });
-  if (!list.length) return UI.panel('3. 가져온 초안', [UI.el('p', '아직 가져온 초안이 없습니다.', 'muted')]);
-  const evidence = {};
-  UI.data.observations.forEach(function (o) { evidence[o.id] = o.text; });
-  return UI.panel('3. 가져온 초안', [
-    UI.el('p', '자동 검사는 보조 수단입니다. 사실과 맞는지는 교사가 직접 확인해야 합니다. 고치기와 복사는 P7에서 만듭니다.', 'muted')
-  ].concat(list.map(function (s) {
-    const d = s.draft;
-    const box = UI.box('item', [
-      UI.el('strong', s.name), UI.el('p', d.version + '번째 문안 · ' + d.chars + '자 / ' + d.bytes + '바이트 · ' + d.status, 'muted')
-    ]);
-    d.sentences.forEach(function (x) {
-      box.append(UI.el('p', x.text), UI.el('p', '근거: ' + (x.evidence.map(function (id) {
-        return evidence[id] || '다른 학기 또는 지운 기록';
-      }).join(' / ') || '없음') + (x.flags.length ? ' · ' + x.flags.join(', ') : ''), x.flags.length ? 'bad' : 'muted'));
-    });
-    d.problems.forEach(function (p) { box.appendChild(UI.el('p', '고칠 점: ' + p, 'bad')); });
-    d.missing.forEach(function (m) { box.appendChild(UI.el('p', '있으면 좋은 관찰: ' + m)); });
-    d.excluded.forEach(function (x) { box.appendChild(UI.el('p', '뺀 근거: ' + (evidence[x.evidence] || '') + ' - ' + x.reason)); });
-    return box;
-  })));
 }

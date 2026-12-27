@@ -1,17 +1,24 @@
 /*
- * 문안 검토 화면. 왼쪽에 근거, 오른쪽에 문안을 둔다.
+ * 문안 검토 화면. 세특과 행특이 함께 쓴다. 왼쪽에 근거, 오른쪽에 문안을 둔다.
  * 문장을 고치는 동안에는 화면에만 두었다가 「저장」할 때 새 버전으로 한 번에 보낸다.
  */
-const Write = { work: null, studentId: '', sentences: null, at: -1, editing: -1, versions: null, notNames: {} };
+const Write = { area: '', subjectId: '', turn: 0, work: null, studentId: '', sentences: null, at: -1, editing: -1, versions: null, notNames: {} };
 
-function writePanel() {
+function writePanel(area, subjectId) {
+  const turn = ++Write.turn;
+  Object.assign(Write, { area: area, subjectId: subjectId });
   const root = UI.el('div');
   root.appendChild(UI.el('p', '불러오는 중입니다.', 'muted'));
-  UI.call('getWork', lessonArgs()).then(function (work) {
+  UI.call('getWork', writeKey()).then(function (work) {
+    if (turn !== Write.turn) return;
     Write.root = root;
     writeUse(work);
   }, function (e) { root.replaceChildren(UI.el('p', '불러오지 못했습니다. ' + e.message, 'bad')); });
   return root;
+}
+
+function writeKey(more) {
+  return Object.assign(UI.term(), { area: Write.area, subjectId: Write.subjectId }, more);
 }
 
 function writeUse(work) {
@@ -35,17 +42,18 @@ function writeReset() {
 
 function writeArgs(more) {
   const s = writeStudent();
-  return lessonArgs(Object.assign({ studentId: s.id, baseVersion: s.draft ? s.draft.version : 0 }, more));
+  return writeKey(Object.assign({ studentId: s.id, baseVersion: s.draft ? s.draft.version : 0 }, more));
 }
 
 /* 서버에 저장하고 새 상태로 다시 그린다. */
 async function writeSend(button, name, args, done) {
   button.disabled = true;
   UI.say('저장하는 중입니다.');
+  const turn = Write.turn;
   try {
     const work = await UI.call(name, args);
     UI.say(done);
-    writeUse(work);
+    if (turn === Write.turn) writeUse(work);
     return true;
   } catch (e) {
     UI.say(e.message, true);
@@ -62,7 +70,7 @@ function refreshData() {
 
 function writeDraw() {
   const s = writeStudent();
-  if (!s) { Write.root.replaceChildren(UI.panel('문안 검토', [UI.el('p', '「과목」에서 수강 학생을 먼저 골라 주세요.')])); return; }
+  if (!s) { Write.root.replaceChildren(UI.panel('문안 검토', [UI.el('p', Write.area === '행특' ? '담임반 학생이 없습니다. 「학생 명단」에서 담임반 학생으로 등록해 주세요.' : '「과목」에서 수강 학생을 먼저 골라 주세요.')])); return; }
   const people = UI.box('people wide', Write.work.students.map(function (x) {
     const state = x.draft ? x.draft.status + ' · ' + x.draft.chars + '자' : x.count ? '작성 전' : '기록 없음';
     const b = UI.button(UI.place(x.place) + ' ' + x.name, function () {
@@ -76,7 +84,7 @@ function writeDraw() {
   }));
   const done = Write.work.students.filter(function (x) { return x.draft && x.draft.canCopy; }).length;
   const parts = [UI.panel('학생 ' + Write.work.students.length + '명 · 검토 완료 ' + done + '명', [people])];
-  if (!s.count && !s.draft) parts.push(writeCandidates(s));
+  if (Write.area === '세특' && !s.count && !s.draft) parts.push(writeCandidates(s));
   parts.push(UI.box('desk', [writeEvidence(s), writeDraft(s)]));
   if (s.draft && !UI.dirty) parts.push(writeReview(s), writeVersions(s));
   Write.root.replaceChildren.apply(Write.root, parts);
@@ -93,13 +101,30 @@ function writeEvidence(s) {
   s.evidence.forEach(function (e) {
     const on = !!now && now.evidence.indexOf(e.id) >= 0;
     const box = UI.box('proof' + (on ? ' on' : ''), [
-      UI.el('p', e.text), UI.el('small', [e.tone, e.source === '직접입력' ? '' : e.source, s.draft && !used(e.id) ? '문안에 안 쓰임' : ''].filter(Boolean).join(' · '), 'muted')
+      UI.el('p', e.text), UI.el('small', [e.tone, Write.area === '행특' ? e.semester + '학기' : '', e.date, e.source === '직접입력' ? '' : e.source, s.draft && !used(e.id) ? '문안에 안 쓰임' : ''].filter(Boolean).join(' · '), 'muted')
     ]);
+    if (e.sensitive) box.appendChild(UI.el('p', '민감할 수 있는 내용("' + e.sensitive + '")이라 클로드에 보내지 않습니다. 적어도 되는지는 별도 규정을 확인해 주세요.', 'bad'));
+    else if (Write.area === '행특' && e.tone === '부정' && s.draft && !UI.dirty) box.appendChild(writeHandling(s, e));
     if (on) box.setAttribute('aria-current', 'true');
     parts.push(box);
   });
   if (s.draft) s.draft.missing.forEach(function (m) { parts.push(UI.el('p', '있으면 좋은 관찰: ' + m, 'muted')); });
   return UI.panel('근거', parts);
+}
+
+/* 부정적 기록의 처리 방식을 바꿔 다시 쓰기를 요청한다. */
+function writeHandling(s, e) {
+  const now = s.draft.handling[e.id] || '순화';
+  const choice = UI.select(HANDLING, now);
+  choice.setAttribute('aria-label', '처리 방식');
+  const go = UI.button('이 방식으로 다시 쓰기', function () {
+    const handling = {};
+    handling[e.id] = choice.value;
+    writeAsk(null, handling);
+  });
+  go.disabled = true;
+  choice.addEventListener('change', function () { go.disabled = choice.value === now; });
+  return UI.box('row', [choice, go]);
 }
 
 /* ---------- 오른쪽: 문안 ---------- */
@@ -123,6 +148,9 @@ function writeDraft(s) {
   const parts = [UI.el('p', size.chars + '자 / ' + size.bytes + '바이트' + (s.limit ? ' (한도 ' + s.limit.maxChars + '자, ' + s.limit.maxBytes + '바이트)' : ''), over ? 'bad' : 'muted')];
   if (s.limit && s.limit.usedChars) parts.push(UI.el('p', '합산 과목의 다른 학기 문안 ' + s.limit.usedChars + '자를 뺀 한도입니다.', 'muted'));
   parts.push(UI.el('p', '자동 검사는 보조 수단입니다. 문장을 누르면 연결된 근거가 왼쪽에 표시됩니다.', 'muted'));
+  if (Write.area === '행특' && s.draft && !UI.dirty && !s.draft.canCopy && !s.draft.factChecked && s.evidence.some(function (e) { return e.tone === '부정'; })) {
+    parts.push(UI.el('p', '부정적 기록이 있는 학생입니다. 사실이 반대로 읽히지 않는지 「클로드 요청」의 「사실 점검」으로 확인해 보세요.', 'muted'));
+  }
   list.forEach(function (x, i) {
     if (Write.editing === i) { parts.push(writeForm(s, x, i)); return; }
     const flags = x.flags || [];
@@ -224,15 +252,16 @@ function writeForm(s, x, i) {
 }
 
 /* 클로드에 다시 쓰기를 요청한다. ask가 없으면 자동 검사에서 걸린 점을 보낸다. */
-async function writeAsk(ask) {
+async function writeAsk(ask, handling) {
   const s = writeStudent();
-  packReset('세특', Subjects.current);
-  Object.assign(Pack, { kind: 'revise', picked: [s.id], target: s.draft.target, asks: {} });
+  packReset(Write.area, Write.subjectId);
+  Object.assign(Pack, { kind: 'revise', picked: [s.id], target: s.draft.target, handling: handling || {} });
   if (ask) Pack.asks[s.id] = [ask];
   try {
     Pack.preview = await UI.call('previewPackage', packArgs({ studentIds: [s.id] }));
-    Subjects.tab = 'pack';
-    UI.show('subject');
+    const behavior = Write.area === '행특';
+    (behavior ? Behavior : Subjects).tab = 'pack';
+    UI.show(behavior ? 'behavior' : 'subject');
   } catch (e) {
     UI.say(e.message, true);
   }
@@ -260,12 +289,12 @@ function writeCandidates(s) {
     try {
       const stamp = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
       const r = await UI.call('saveObservations', { records: chosen.map(function (c, i) {
-        return Object.assign(lessonArgs(), { id: 'O' + stamp + 'c' + i, studentId: s.id, text: c.text.value, tone: c.tone.value, source: '후보확인' });
+        return Object.assign(writeKey(), { id: 'O' + stamp + 'c' + i, studentId: s.id, text: c.text.value, tone: c.tone.value, source: '후보확인' });
       }) });
       if (r.failed.length) throw new Error(r.saved.length + '개 저장, ' + r.failed.length + '개 저장 못 함: ' + r.failed[0].error);
       UI.say('교사 확인 기록 ' + r.saved.length + '개를 저장했습니다. 이제 초안을 요청할 수 있습니다.');
       refreshData();
-      writeUse(await UI.call('getWork', lessonArgs()));
+      writeUse(await UI.call('getWork', writeKey()));
     } catch (e) {
       UI.say(e.message, true);
       b.disabled = false;
@@ -292,7 +321,7 @@ function writeReview(s) {
     }
     buttons.push(UI.button('검토 취소', function (b) { writeSend(b, 'setDraftStatus', writeArgs({ status: '수정 중' }), '검토 완료를 취소했습니다.'); }),
       UI.button('문체 예시로 추가', function () {
-        Object.assign(StylePage, { target: '세특|' + Subjects.current, text: d.text, hide: '', items: null, ask: null, made: null, decisions: {} });
+        Object.assign(StylePage, { target: Write.area + '|' + Write.subjectId, text: d.text, hide: '', items: null, ask: null, made: null, decisions: {} });
         UI.show('style');
         UI.say('「예시 추가」 칸에 넣었습니다. 이름을 확인하고 저장해 주세요.');
       }));
@@ -301,7 +330,7 @@ function writeReview(s) {
   if (d.blockers.length) {
     return UI.panel('검토 완료 전에 할 일', d.blockers.map(function (b) { return UI.el('p', b, 'bad'); }));
   }
-  const boxes = Write.work.checks.map(function (c) { return UI.check(c, false); });
+  const boxes = d.checks.map(function (c) { return UI.check(c, false); });
   const names = d.words.map(function (w) { return UI.check('문안의 "' + w + '"은(는) 이름이 아니다', false); });
   const all = boxes.concat(names);
   const go = UI.button('검토 완료', function (b) {

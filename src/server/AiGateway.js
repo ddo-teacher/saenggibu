@@ -7,8 +7,8 @@ App.AiGateway = (function () {
   const MAX_STUDENTS = 10;
   const KINDS = ['draft', 'revise', 'factcheck'];
   const CANDIDATE_COUNT = 8;
-  /* 설정 시트에 「민감낱말」이 있으면 그것을 쓴다. */
-  const SENSITIVE = '학교폭력,학폭,따돌림,왕따,가정폭력,우울,자해,자살,정신과,ADHD,병원,질병,질환,투병,장애,이혼,한부모,조손,기초생활,다문화,임신,상담';
+  /* 행특의 부정적 기록을 다루는 방식. 첫 번째가 기본값이다. */
+  const HANDLING = ['순화', '제외', '사실 중심'];
 
   function requireRules(key) {
     const rules = App.Rules.forArea(key.year, key.area);
@@ -42,6 +42,7 @@ App.AiGateway = (function () {
   /*
    * 보낼 내용을 준비한다. 시트에는 아무것도 쓰지 않는다.
    * asks: { 학생ID: [{ type: 'sentence' | 'all', sentence: 번호 }] } 교사가 고른 다시 쓰기
+   * handling: { 관찰ID: '순화' | '제외' | '사실 중심' } 행특의 부정적 기록마다 교사가 고른 방식
    */
   function prepare(args) {
     const key = App.Work.keyOf(args);
@@ -58,10 +59,9 @@ App.AiGateway = (function () {
     const masked = masker(mask, args.decisions || {});
     const asks = args.asks || {};
     const levels = key.subjectId ? App.Materials.levels(key.subjectId) : {};
-    const sensitive = (R.readSettings()['민감낱말'] || SENSITIVE).split(',').map(function (w) { return w.trim(); }).filter(Boolean);
-    const isSensitive = function (text) {
-      return sensitive.find(function (w) { return text.toUpperCase().indexOf(w.toUpperCase()) >= 0; });
-    };
+    const isSensitive = c.sensitive;
+    const behavior = key.area === '행특';
+    const chosen = args.handling || {};
     const real = ids.some(function (id) { return id.indexOf('TEST') !== 0; });
     if (real && rules.testOnly) throw new Error('기재규정을 승인하기 전에는 실제 학생의 요청을 만들 수 없습니다.');
     if (real && !mask.hasSchool) throw new Error('「설정」에 학교명을 먼저 적어 주세요. 학교명을 가리는 데 필요합니다.');
@@ -70,23 +70,38 @@ App.AiGateway = (function () {
       const s = known.find(function (k) { return k.id === id; });
       if (!s) throw new Error('명단에 없는 학생이 있습니다. 화면을 새로 고쳐 주세요.');
       const limit = c.limitOf(id);
+      const saved = c.latest[id];
+      const past = saved ? saved.handling : {};
       const sent = [];
       const dropped = [];
+      const negatives = [];
+      const scenes = [];
       let observed = false;
+      let onlyTraits = true;
       (c.evidence[id] || []).forEach(function (o) {
         const word = isSensitive(o.text);
         if (word) { dropped.push({ text: o.text, word: word }); return; }
+        const item = { tone: o.tone };
+        if (behavior && o.tone === '부정') {
+          /* 점검은 이미 쓴 문안을 보는 것이므로 저장된 방식만 쓴다. */
+          const choice = (kind !== 'factcheck' && chosen[o.id]) || past[o.id];
+          if (choice && HANDLING.indexOf(choice) < 0) throw new Error('부정적 기록의 처리 방식을 확인해 주세요.');
+          item.handling = choice || HANDLING[0];
+          negatives.push({ ref: o.id, text: o.text, date: o.date, handling: item.handling, was: past[o.id] || HANDLING[0], decided: !!choice });
+          if (item.handling === '제외' && kind !== 'factcheck') return;
+        } else if (App.Observations.isTrait(o)) scenes.push(o.text);
+        else onlyTraits = false;
         observed = observed || o.observed;
-        sent.push(Object.assign(masked(o.id, o.text, id), { tone: o.tone }));
+        sent.push(Object.assign(masked(o.id, o.text, id), item));
       });
       const out = {
-        id: id, name: s.name, all: App.Work.versionOf(c.evidence[id]), evidence: sent, dropped: dropped, current: [], problems: [], avoid: [],
+        id: id, name: s.name, all: App.Work.versionOf(c.evidence[id]), evidence: sent, dropped: dropped, negatives: negatives,
+        scenes: behavior && kind === 'draft' && onlyTraits ? scenes : [], current: [], problems: [], avoid: [],
         level: levels[id] || '', maxChars: limit.maxChars, maxBytes: limit.maxBytes, target: Math.min(target, limit.maxChars), skip: ''
       };
-      if (!observed) out.skip = '보낼 관찰 기록이 없습니다.';
+      if (!observed) out.skip = negatives.some(function (n) { return n.handling === '제외'; }) && kind !== 'factcheck' ? '제외한 기록을 빼면 보낼 관찰 기록이 없습니다.' : '보낼 관찰 기록이 없습니다.';
       else if (limit.maxChars < 50 && kind !== 'factcheck') out.skip = '합산 한도에서 남은 글자가 ' + limit.maxChars + '자뿐입니다.';
       if (kind === 'draft') return out;
-      const saved = c.latest[id];
       if (!saved) { out.skip = '고칠 문안이 없습니다.'; return out; }
       const d = App.Work.inspect(c, saved);
       const secret = d.sentences.find(function (x) { return isSensitive(x.text); });
@@ -96,12 +111,14 @@ App.AiGateway = (function () {
         return Object.assign(masked(d.docId + '-' + d.version + '-' + i, x.text, id), { evidence: x.evidence });
       });
       if (kind === 'factcheck') return out;
-      if (asks[id]) out.problems = asksOf(asks[id], d.sentences.length);
+      const changed = handlingAsks(negatives, d.sentences);
+      if (asks[id]) out.problems = asksOf(asks[id], d.sentences.length).concat(changed);
       else {
         /* 목표 글자 수를 바꿨을 수 있으므로 분량은 다시 계산한다. */
         const size = Check.length(d.text, { targetChars: out.target, maxChars: limit.maxChars, maxBytes: limit.maxBytes });
         out.problems = d.problems.filter(function (x) { return x.indexOf('번째 문장') > 0; });
         if (size.state === 'over' || (size.state === 'short' && !d.missing.length)) out.problems.push(size.guide);
+        out.problems = out.problems.concat(changed);
         if (!out.problems.length) out.skip = out.skip || '고칠 점이 없습니다.';
       }
       return out;
@@ -116,6 +133,21 @@ App.AiGateway = (function () {
       materials: check ? [] : c.materials.map(function (m) { return Object.assign(masked(m.id, m.text), { type: m.type, code: m.code }); })
     };
     return { key: key, kind: kind, rules: rules, mask: mask, students: students, style: style };
+  }
+
+  /* 처리 방식을 바꾼 부정적 기록 때문에 고칠 점 */
+  function handlingAsks(negatives, sentences) {
+    const out = [];
+    negatives.filter(function (n) { return n.handling !== n.was; }).forEach(function (n) {
+      let used = false;
+      sentences.forEach(function (x, i) {
+        if (x.evidence.indexOf(n.ref) < 0) return;
+        used = true;
+        out.push((i + 1) + '번째 문장 - ' + (n.handling === '제외' ? '이번 글에서 빼기로 한 내용이므로 뺄 것' : '연결된 부정적 근거를 "' + n.handling + '" 방식으로 다시 쓸 것'));
+      });
+      if (!used && n.handling !== '제외') out.push('아직 쓰지 않은 부정적 근거를 handling의 방식대로 반영할 것');
+    });
+    return out.filter(function (x, i) { return out.indexOf(x) === i; });
   }
 
   /* 다른 학생 두 명 이상이 이미 쓴 표현. 이름일 수 있는 낱말이 든 것은 보내지 않는다. */
@@ -227,6 +259,9 @@ App.AiGateway = (function () {
       p.students.forEach(function (s) {
         if (s.skip) throw new Error(s.name + ': ' + s.skip);
         requireChosen(s.name + ' 학생 기록', s.evidence.concat(s.current));
+        if (p.kind !== 'factcheck' && s.negatives.some(function (n) { return !n.decided; })) {
+          throw new Error(s.name + ': 부정적 기록을 어떻게 쓸지 먼저 확인해 주세요.');
+        }
       });
 
       const packageId = nextPackageId();
@@ -238,13 +273,14 @@ App.AiGateway = (function () {
       const students = p.students.map(function (s, i) {
         const code = 'S' + ('0' + (i + 1)).slice(-2);
         const alias = {};
-        const saved = { id: s.id, target: s.target, all: s.all, evidence: {} };
+        const saved = { id: s.id, target: s.target, all: s.all, evidence: {}, handling: {} };
+        s.negatives.forEach(function (x) { saved.handling[x.ref] = x.handling; });
         if (s.doc) saved.doc = s.doc;
         const evidence = s.evidence.map(function (e) {
           n += 1;
           alias[e.ref] = 'O' + n;
           saved.evidence['O' + n] = e.ref;
-          return { id: 'O' + n, text: e.text, tone: e.tone };
+          return Object.assign({ id: 'O' + n, text: e.text, tone: e.tone }, e.handling ? { handling: e.handling } : {});
         });
         link.students[code] = saved;
         const out = {
@@ -259,7 +295,7 @@ App.AiGateway = (function () {
         }
         return out;
       });
-      const parts = [App.Prompts.common, '[' + p.key.area + ']\n' + App.Prompts[p.key.area].replace('{{처리방식}}', '순화')];
+      const parts = [App.Prompts.common, '[' + p.key.area + ']\n' + App.Prompts[p.key.area]];
       if (p.kind === 'revise') parts.push('[고치기]\n' + App.Prompts.revise);
       const pack = {
         packageId: packageId, kind: p.kind, area: p.key.area,
@@ -355,7 +391,7 @@ App.AiGateway = (function () {
         items.push({
           studentId: s.id, text: c.text, chars: c.size.chars, bytes: c.size.bytes, target: s.target,
           extra: {
-            from: packageId + ':' + code, problems: c.problems, missing: c.missing,
+            from: packageId + ':' + code, handling: s.handling || {}, problems: c.problems, missing: c.missing,
             sentences: c.sentences.map(function (x) { return { text: x.text, evidence: x.evidence.map(realId), flags: x.flags }; }),
             excluded: c.excluded.map(function (x) { return { evidence: realId(x.evidence), reason: x.reason }; })
           }
@@ -394,6 +430,7 @@ App.AiGateway = (function () {
       const issues = mine.length === 1 ? Check.issues(mine[0], d.sentences.length) : null;
       if (!issues) { line.notes.push('점검 결과의 형식이 올바르지 않습니다.'); return; }
       App.Drafts.mark(d.docId, d.version, function (extra) {
+        extra.factChecked = true;
         extra.sentences.forEach(function (x, i) {
           const found = issues.filter(function (e) { return e.sentence === i + 1; });
           if (found.length) x.issue = found.map(function (e) { return e.detail; }).join(' / ');

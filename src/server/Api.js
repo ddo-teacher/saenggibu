@@ -54,7 +54,7 @@ App.start = function (info, files) {
       keywords: App.Observations.keywords(),
       options: {
         statuses: App.Roster.statuses, types: App.Subjects.types,
-        tones: App.Observations.tones, kinds: App.Observations.kinds
+        tones: App.Observations.tones, kinds: App.Observations.kinds, behaviorKinds: App.Observations.behaviorKinds
       }
     };
   }

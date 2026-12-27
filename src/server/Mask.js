@@ -6,6 +6,8 @@
 App.Mask = (function () {
   const R = App.Repo;
   const LONG_FAMILY = ['남궁', '황보', '제갈', '사공', '선우', '서문', '독고', '동방'];
+  /* 설정 시트에 「민감낱말」이 있으면 그것을 쓴다. */
+  const SENSITIVE = '학교폭력,학폭,따돌림,왕따,가정폭력,우울,자해,자살,정신과,ADHD,병원,질병,질환,투병,장애,이혼,한부모,조손,기초생활,다문화,임신,상담';
   const PRIVATE = [
     /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
     /(?<!\d)\d{6}\s*-\s*[1-8]\d{6}(?!\d)/g,
@@ -106,5 +108,13 @@ App.Mask = (function () {
     };
   }
 
-  return { prepare: prepare };
+  /* 글에 든 민감한 낱말을 찾는 함수를 돌려준다. 자동 감지는 놓칠 수 있다. */
+  function sensitive() {
+    const words = (R.readSettings()['민감낱말'] || SENSITIVE).split(',').map(function (w) { return w.trim(); }).filter(Boolean);
+    return function (text) {
+      return words.find(function (w) { return text.toUpperCase().indexOf(w.toUpperCase()) >= 0; });
+    };
+  }
+
+  return { prepare: prepare, sensitive: sensitive };
 })();

@@ -3,6 +3,7 @@ App.Observations = (function () {
   const AREAS = ['세특', '자율활동', '행특'];
   const TONES = ['긍정', '보통', '부정'];
   const KINDS = ['태도', '지식·이해', '실습·기능', '협력', '문제 해결', '성장·변화', '기타'];
+  const BEHAVIOR_KINDS = ['성격', '있었던 일', '교우관계', '학급 역할', '성장·변화', '기타'];
   const SOURCES = ['직접입력', '후보확인'];
   const KEYWORD = '키워드:';
   const R = App.Repo;
@@ -22,6 +23,12 @@ App.Observations = (function () {
     return String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim();
   }
 
+  /* 「성실함」처럼 성격만 나타내는 기록인지. 분류를 고르지 않았으면 두 어절까지를 그렇게 본다. */
+  function isTrait(o) {
+    if (o.kind === '성격') return true;
+    return !o.kind && o.text.split(/[\s,]+/).filter(Boolean).length <= 2;
+  }
+
   function realDate(text) {
     const m = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!m) return false;
@@ -37,7 +44,7 @@ App.Observations = (function () {
     if (!text) throw new Error('내용이 비어 있습니다.');
     if (text.length > 1000) throw new Error('관찰 기록 하나는 1,000자까지 쓸 수 있습니다.');
     if (TONES.indexOf(o.tone) < 0) throw new Error('긍정·보통·부정 중에서 골라 주세요.');
-    if (kind && KINDS.indexOf(kind) < 0) throw new Error('분류를 확인해 주세요.');
+    if (kind && KINDS.concat(BEHAVIOR_KINDS).indexOf(kind) < 0) throw new Error('분류를 확인해 주세요.');
     if (date && !realDate(date)) throw new Error('날짜를 확인해 주세요.');
     return { '날짜': date, '분류': kind, '내용': text, '성향': o.tone };
   }
@@ -138,7 +145,7 @@ App.Observations = (function () {
   }
 
   return {
-    areas: AREAS, tones: TONES, kinds: KINDS,
+    areas: AREAS, tones: TONES, kinds: KINDS, behaviorKinds: BEHAVIOR_KINDS, isTrait: isTrait,
     list: list, save: save, edit: edit, remove: remove, keywords: keywords, saveKeywords: saveKeywords
   };
 })();
