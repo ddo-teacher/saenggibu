@@ -112,7 +112,7 @@ const Check = (function () {
   function flags(text, hasEvidence, rules) {
     const out = [];
     if (!hasEvidence) out.push('근거 없음');
-    if (/\[(다른)?학생\d*\]|\[학교\]|\[연락처\]|\[\[D:/.test(text)) out.push('가림 표시가 남음');
+    if (/\[(다른)?학생\d*\]|\[학교\]|\[이름\]|\[\?\]|\[연락처\]|\[\[D:/.test(text)) out.push('가림 표시가 남음');
     banned(text, rules).forEach(function (w) { out.push('금지 표현: ' + w); });
     return out;
   }
@@ -191,6 +191,22 @@ const Check = (function () {
     return false;
   }
 
+  /*
+   * 학생이 쓴 기록지를 15자 이상 그대로 옮겼는지. 활동 주제가 겹치는 것은 뺀다.
+   * evidence의 source(앱)나 kind(요청 파일)가 「활동」, 「기록지」인 것만 본다.
+   */
+  function copiedSheet(text, evidence) {
+    const of = function (name) { return evidence.filter(function (e) { return (e.kind || e.source) === name || e.source === name; }).map(function (e) { return e.text; }); };
+    const sheets = of('기록지');
+    if (!sheets.length) return false;
+    let rest = [text];
+    of('활동').forEach(function (t) {
+      const topic = t.replace(/^주제: /, '').split(' / ')[0];
+      rest = rest.reduce(function (all, r) { return all.concat(topic ? r.split(topic) : r); }, []);
+    });
+    return rest.some(function (r) { return copied(r, sheets, 15); });
+  }
+
   /* 사실 점검 결과. count는 문장 수. 형식이 틀리면 null */
   function issues(result, count) {
     if (!result || !Array.isArray(result.issues)) return null;
@@ -223,6 +239,7 @@ const Check = (function () {
         }
       });
       const found = flags(text, mine.length > 0, pack.rules);
+      if (copiedSheet(text, student.evidence || [])) found.push('기록지와 15자 이상 같음');
       if (mine.length && mine.length < ids.length) found.unshift('없는 근거 번호');
       return { text: text, evidence: mine, flags: found };
     }).filter(function (s) { return s.text; });
@@ -254,7 +271,7 @@ const Check = (function () {
 
   return {
     count: count, hash: hash, extract: extract, length: length, banned: banned, flags: flags, student: student, owners: owners,
-    commonWords: commonWords, shape: shape, similar: similar, repeated: repeated, copied: copied, issues: issues
+    commonWords: commonWords, shape: shape, similar: similar, repeated: repeated, copied: copied, copiedSheet: copiedSheet, issues: issues
   };
 })();
 

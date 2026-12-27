@@ -4,9 +4,9 @@
  */
 const Write = { area: '', subjectId: '', turn: 0, work: null, studentId: '', sentences: null, at: -1, editing: -1, versions: null, notNames: {} };
 
-function writePanel(area, subjectId) {
+function writePanel(area, subjectId, range) {
   const turn = ++Write.turn;
-  Object.assign(Write, { area: area, subjectId: subjectId });
+  Object.assign(Write, { area: area, subjectId: subjectId, range: range });
   const root = UI.el('div');
   root.appendChild(UI.el('p', '불러오는 중입니다.', 'muted'));
   UI.call('getWork', writeKey()).then(function (work) {
@@ -18,7 +18,7 @@ function writePanel(area, subjectId) {
 }
 
 function writeKey(more) {
-  return Object.assign(UI.term(), { area: Write.area, subjectId: Write.subjectId }, more);
+  return Object.assign(UI.term(), { area: Write.area, subjectId: Write.subjectId, range: Write.range }, more);
 }
 
 function writeUse(work) {
@@ -70,7 +70,7 @@ function refreshData() {
 
 function writeDraw() {
   const s = writeStudent();
-  if (!s) { Write.root.replaceChildren(UI.panel('문안 검토', [UI.el('p', Write.area === '행특' ? '담임반 학생이 없습니다. 「학생 명단」에서 담임반 학생으로 등록해 주세요.' : '「과목」에서 수강 학생을 먼저 골라 주세요.')])); return; }
+  if (!s) { Write.root.replaceChildren(UI.panel('문안 검토', [UI.el('p', Write.area !== '세특' ? '담임반 학생이 없습니다. 「학생 명단」에서 담임반 학생으로 등록해 주세요.' : '「과목」에서 수강 학생을 먼저 골라 주세요.')])); return; }
   const people = UI.box('people wide', Write.work.students.map(function (x) {
     const state = x.draft ? x.draft.status + ' · ' + x.draft.chars + '자' : x.count ? '작성 전' : '기록 없음';
     const b = UI.button(UI.place(x.place) + ' ' + x.name, function () {
@@ -85,6 +85,7 @@ function writeDraw() {
   const done = Write.work.students.filter(function (x) { return x.draft && x.draft.canCopy; }).length;
   const parts = [UI.panel('학생 ' + Write.work.students.length + '명 · 검토 완료 ' + done + '명', [people])];
   if (Write.area === '세특' && !s.count && !s.draft) parts.push(writeCandidates(s));
+  if (Write.area === '자율활동' && !UI.dirty && s.count && Write.work.candidates.length && !s.evidence.some(function (e) { return e.source === '기록지'; })) parts.push(writeCandidates(s));
   parts.push(UI.box('desk', [writeEvidence(s), writeDraft(s)]));
   if (s.draft && !UI.dirty) parts.push(writeReview(s), writeVersions(s));
   Write.root.replaceChildren.apply(Write.root, parts);
@@ -96,12 +97,14 @@ function writeEvidence(s) {
   const now = Write.sentences[Write.at];
   const used = function (id) { return Write.sentences.some(function (x) { return x.evidence.indexOf(id) >= 0; }); };
   const parts = [];
+  if (s.pending && s.pending.sheets) parts.push(UI.el('p', '확인하지 않은 기록지 ' + s.pending.sheets + '건은 근거에서 빠져 있습니다.', 'bad'));
+  if (s.pending && s.pending.unknown) parts.push(UI.el('p', '참여 여부를 정하지 않은 활동 ' + s.pending.unknown + '개는 근거에서 빠져 있습니다.', 'bad'));
   if (s.level) parts.push(UI.el('p', '성취수준 ' + s.level, 'muted'));
   if (!s.evidence.length) parts.push(UI.el('p', '기록이 없습니다.', 'muted'));
   s.evidence.forEach(function (e) {
     const on = !!now && now.evidence.indexOf(e.id) >= 0;
     const box = UI.box('proof' + (on ? ' on' : ''), [
-      UI.el('p', e.text), UI.el('small', [e.tone, Write.area === '행특' ? e.semester + '학기' : '', e.date, e.source === '직접입력' ? '' : e.source, s.draft && !used(e.id) ? '문안에 안 쓰임' : ''].filter(Boolean).join(' · '), 'muted')
+      UI.el('p', e.text), UI.el('small', [e.tone, Write.area !== '세특' ? e.semester + '학기' : '', e.date, e.source === '직접입력' ? '' : e.source, s.draft && !used(e.id) ? '문안에 안 쓰임' : ''].filter(Boolean).join(' · '), 'muted')
     ]);
     if (e.sensitive) box.appendChild(UI.el('p', '민감할 수 있는 내용("' + e.sensitive + '")이라 클로드에 보내지 않습니다. 적어도 되는지는 별도 규정을 확인해 주세요.', 'bad'));
     else if (Write.area === '행특' && e.tone === '부정' && s.draft && !UI.dirty) box.appendChild(writeHandling(s, e));
@@ -137,16 +140,17 @@ function writeSize(sentences) {
 
 function writeDraft(s) {
   const list = Write.sentences;
+  const used = s.limit && s.limit.usedChars ? [UI.el('p', '다른 학기 문안 ' + s.limit.usedChars + '자를 뺀 한도 ' + s.limit.maxChars + '자, ' + s.limit.maxBytes + '바이트까지 쓸 수 있습니다.' + (Write.area === '자율활동' ? ' (이어 붙일 한 칸 포함)' : ''), 'muted')] : [];
   if (!s.draft && !UI.dirty) {
-    return UI.panel('문안', [
+    return UI.panel('문안', used.concat([
       UI.el('p', s.count ? '아직 문안이 없습니다. 「클로드 요청」에서 초안을 만들어 주세요.' : '관찰 기록이 있어야 초안을 만들 수 있습니다.', 'muted'),
       UI.button('직접 쓰기', function () { writeAdd(-1); })
-    ]);
+    ]));
   }
   const size = writeSize(list);
   const over = s.limit && (size.chars > s.limit.maxChars || size.bytes > s.limit.maxBytes);
   const parts = [UI.el('p', size.chars + '자 / ' + size.bytes + '바이트' + (s.limit ? ' (한도 ' + s.limit.maxChars + '자, ' + s.limit.maxBytes + '바이트)' : ''), over ? 'bad' : 'muted')];
-  if (s.limit && s.limit.usedChars) parts.push(UI.el('p', '합산 과목의 다른 학기 문안 ' + s.limit.usedChars + '자를 뺀 한도입니다.', 'muted'));
+  parts.push.apply(parts, used);
   parts.push(UI.el('p', '자동 검사는 보조 수단입니다. 문장을 누르면 연결된 근거가 왼쪽에 표시됩니다.', 'muted'));
   if (Write.area === '행특' && s.draft && !UI.dirty && !s.draft.canCopy && !s.draft.factChecked && s.evidence.some(function (e) { return e.tone === '부정'; })) {
     parts.push(UI.el('p', '부정적 기록이 있는 학생입니다. 사실이 반대로 읽히지 않는지 「클로드 요청」의 「사실 점검」으로 확인해 보세요.', 'muted'));
@@ -254,14 +258,14 @@ function writeForm(s, x, i) {
 /* 클로드에 다시 쓰기를 요청한다. ask가 없으면 자동 검사에서 걸린 점을 보낸다. */
 async function writeAsk(ask, handling) {
   const s = writeStudent();
-  packReset(Write.area, Write.subjectId);
+  packReset(Write.area, Write.subjectId, Write.range);
   Object.assign(Pack, { kind: 'revise', picked: [s.id], target: s.draft.target, handling: handling || {} });
   if (ask) Pack.asks[s.id] = [ask];
   try {
     Pack.preview = await UI.call('previewPackage', packArgs({ studentIds: [s.id] }));
-    const behavior = Write.area === '행특';
-    (behavior ? Behavior : Subjects).tab = 'pack';
-    UI.show(behavior ? 'behavior' : 'subject');
+    const menu = { '세특': [Subjects, 'subject'], '행특': [Behavior, 'behavior'], '자율활동': [Act, 'activity'] }[Write.area];
+    menu[0].tab = 'pack';
+    UI.show(menu[1]);
   } catch (e) {
     UI.say(e.message, true);
   }
@@ -271,6 +275,8 @@ async function writeAsk(ask, handling) {
 
 function writeCandidates(s) {
   const list = Write.work.candidates;
+  const activity = Write.area === '자율활동';
+  const title = activity ? '기록지가 없는 학생 - 느낀 점 후보 확인(선택)' : '이 학생의 관찰 기록이 없습니다 - 후보 확인';
   const parts = [UI.el('p', '관찰 확인 필요: 아래는 이 학생에 대한 사실이 아닙니다. 실제로 해당하는 문장만 고르고, 다르면 고쳐 주세요. 해당하는 것이 없으면 고르지 않습니다.', 'bad')];
   if (!list.length) return UI.panel('이 학생의 관찰 기록이 없습니다', [UI.el('p', '「관찰 기록」에서 직접 입력하거나, 「수업 자료」에서 후보를 먼저 만들어 주세요.')]);
   const rows = list.map(function (m) {
@@ -289,10 +295,10 @@ function writeCandidates(s) {
     try {
       const stamp = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
       const r = await UI.call('saveObservations', { records: chosen.map(function (c, i) {
-        return Object.assign(writeKey(), { id: 'O' + stamp + 'c' + i, studentId: s.id, text: c.text.value, tone: c.tone.value, source: '후보확인' });
+        return Object.assign(writeKey(), { semester: activity && Write.range !== '1년' ? Write.range : UI.state.semester, id: 'O' + stamp + 'c' + i, studentId: s.id, text: c.text.value, tone: c.tone.value, source: '후보확인' });
       }) });
       if (r.failed.length) throw new Error(r.saved.length + '개 저장, ' + r.failed.length + '개 저장 못 함: ' + r.failed[0].error);
-      UI.say('교사 확인 기록 ' + r.saved.length + '개를 저장했습니다. 이제 초안을 요청할 수 있습니다.');
+      UI.say('교사 확인 기록 ' + r.saved.length + '개를 저장했습니다.' + (activity ? '' : ' 이제 초안을 요청할 수 있습니다.'));
       refreshData();
       writeUse(await UI.call('getWork', writeKey()));
     } catch (e) {
@@ -300,7 +306,7 @@ function writeCandidates(s) {
       b.disabled = false;
     }
   }, 'action'));
-  return UI.panel('이 학생의 관찰 기록이 없습니다 - 후보 확인', parts);
+  return UI.panel(title, parts);
 }
 
 /* ---------- 검토와 복사 ---------- */

@@ -13,7 +13,7 @@ App.Drafts = (function () {
       docId: d['문안ID'], version: Number(d['버전']), studentId: d['학생ID'], text: d['본문'], status: d['상태'],
       author: d['작성방식'], chars: Number(d['글자수']), bytes: Number(d['바이트']), target: Number(d['목표글자']),
       time: d['생성일시'], sentences: extra.sentences || [], missing: extra.missing || [], excluded: extra.excluded || [],
-      problems: extra.problems || [], from: extra.from || '', handling: extra.handling || {}, factChecked: !!extra.factChecked, reviewed: extra.reviewed || ''
+      problems: extra.problems || [], from: extra.from || '', handling: extra.handling || {}, activities: extra.activities || null, factChecked: !!extra.factChecked, reviewed: extra.reviewed || ''
     };
   }
 

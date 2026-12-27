@@ -101,3 +101,9 @@ th { color: var(--color-muted); font-size: 14px; }
 .sentence.warn { border-left: 3px solid var(--color-bad); }
 .works th { min-width: 110px; white-space: normal; vertical-align: bottom; }
 @media (max-width: 900px) { .desk { grid-template-columns: minmax(0, 1fr); } }
+.scan-page { display: block; width: 100%; max-width: 760px; border: 1px solid var(--color-line); touch-action: none; cursor: crosshair; }
+.crop canvas { display: block; max-width: 100%; border: 1px solid var(--color-line); }
+.crops { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-2); align-items: start; }
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); align-items: start; }
+.compare textarea { min-height: 160px; }
+@media (max-width: 700px) { .compare, .crops { grid-template-columns: minmax(0, 1fr); } }

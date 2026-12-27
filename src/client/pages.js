@@ -10,7 +10,7 @@ const PAGES = [
   { id: 'students', title: '학생 명단', render: studentsPage, needsData: true },
   { id: 'observations', title: '관찰 기록', render: observationsPage, needsData: true },
   { id: 'subject', title: '세특', render: subjectsPage, needsData: true },
-  { id: 'activity', title: '자율활동', render: emptyPage },
+  { id: 'activity', title: '자율활동', render: activitiesPage, needsData: true },
   { id: 'behavior', title: '행특', render: behaviorPage, needsData: true },
   { id: 'style', title: '나의 문체', render: stylePage, needsData: true },
   { id: 'rules', title: '기재규정', render: rulesPage, needsData: true },

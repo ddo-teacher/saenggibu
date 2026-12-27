@@ -4,9 +4,9 @@
  */
 const Pack = { size: 5 };
 
-function packReset(area, subjectId) {
+function packReset(area, subjectId, range) {
   Object.assign(Pack, {
-    area: area, subjectId: subjectId, kind: 'draft', target: '', picked: null, preview: null, decisions: {}, asks: {}, made: [], report: null, answer: '',
+    area: area, subjectId: subjectId, range: range, activities: null, cautionOk: false, kind: 'draft', target: '', picked: null, preview: null, decisions: {}, asks: {}, made: [], report: null, answer: '',
     handling: {}, changed: false, agreed: false, scenes: {}
   });
 }
@@ -27,8 +27,8 @@ function behaviorPage(root) {
   Behavior.tab === 'write' ? writePanel('행특', '') : packagePanel('행특', ''));
 }
 
-function packagePanel(area, subjectId) {
-  if (Pack.area !== area || Pack.subjectId !== subjectId) packReset(area, subjectId);
+function packagePanel(area, subjectId, range) {
+  if (Pack.area !== area || Pack.subjectId !== subjectId || Pack.range !== range) packReset(area, subjectId, range);
   const root = UI.el('div');
   packLoad(root);
   return root;
@@ -36,7 +36,8 @@ function packagePanel(area, subjectId) {
 
 function packArgs(more) {
   return Object.assign(UI.term(), {
-    area: Pack.area, subjectId: Pack.subjectId, kind: Pack.kind, targetChars: Pack.target, decisions: Pack.decisions, asks: Pack.asks, handling: Pack.handling
+    area: Pack.area, subjectId: Pack.subjectId, kind: Pack.kind, targetChars: Pack.target, decisions: Pack.decisions, asks: Pack.asks, handling: Pack.handling,
+    range: Pack.range, activities: Pack.kind === 'draft' ? Pack.activities : null, cautionOk: Pack.cautionOk
   }, more);
 }
 
@@ -80,6 +81,8 @@ function packRequest(work, redraw) {
   parts.push(UI.box('row', [UI.field('종류', kind), UI.field('목표 글자 수(최대 ' + work.limit.maxChars + '자, ' + work.limit.maxBytes + '바이트)', target),
     UI.field('한 꾸러미 인원(채팅 5명, 클로드 코드 10명 권장)', size)]));
 
+  if (Pack.area === '자율활동' && Pack.kind === 'draft') parts.push(packActivities(work.activities));
+
   /* 초안은 문안이 없는 학생, 고치기는 걸린 학생을 미리 골라 둔다. */
   const fits = function (s) {
     if (Pack.kind === 'draft') return s.count > 0 && !s.draft;
@@ -89,7 +92,8 @@ function packRequest(work, redraw) {
   const picked = Pack.picked || (Pack.picked = work.students.filter(fits).map(function (s) { return s.id; }));
   const boxes = work.students.map(function (s) {
     const label = UI.check(UI.place(s.place) + ' ' + s.name + ' · 기록 ' + s.count + '건' +
-      (s.limit && s.limit.usedChars ? ' · 합산 후 남은 ' + s.limit.maxChars + '자' : '') +
+      (s.pending && s.pending.sheets ? ' · 확인 전 기록지 ' + s.pending.sheets + '건' : '') + (s.pending && s.pending.unknown ? ' · 참여 여부를 정하지 않은 활동 ' + s.pending.unknown + '개' : '') +
+      (s.limit && s.limit.usedChars ? ' · 다른 학기를 뺀 ' + s.limit.maxChars + '자' : '') +
       (s.draft ? ' · ' + s.draft.status + ' ' + s.draft.chars + '자' + (s.draft.problems.length ? ' (고칠 점 있음)' : '') : ''), picked.indexOf(s.id) >= 0);
     label.box.disabled = Pack.kind === 'draft' ? !s.count : !s.draft;
     label.box.addEventListener('change', function () {
@@ -106,7 +110,7 @@ function packRequest(work, redraw) {
     if (!order.length) { UI.say('학생을 골라 주세요.', true); return; }
     b.disabled = true;
     try {
-      Object.assign(Pack, { decisions: {}, asks: {}, handling: {}, changed: false, agreed: false, scenes: {} });
+      Object.assign(Pack, { decisions: {}, asks: {}, handling: {}, changed: false, agreed: false, scenes: {}, cautionOk: false });
       Pack.preview = await UI.call('previewPackage', packArgs({ studentIds: order }));
       Pack.made = [];
       UI.say('');
@@ -118,6 +122,21 @@ function packRequest(work, redraw) {
   }, 'action'));
   if (Pack.made.length) parts.push(packMade());
   return UI.panel('1. 클로드에 보낼 요청 만들기', parts);
+}
+
+/* 이번 글에 넣을 활동 고르기. 모두 고르면 null로 두어 나중에 더한 활동도 들어가게 한다. */
+function packActivities(activities) {
+  const boxes = activities.map(function (a) {
+    const c = UI.check(a.date + ' ' + a.topic, !Pack.activities || Pack.activities.indexOf(a.id) >= 0);
+    c.box.addEventListener('change', function () {
+      const chosen = activities.filter(function (x, i) { return boxes[i].box.checked; }).map(function (x) { return x.id; });
+      Pack.activities = chosen.length === activities.length ? null : chosen;
+    });
+    return c;
+  });
+  return UI.box('', [UI.el('h3', '이번 글에 넣을 활동'),
+    boxes.length ? UI.box('list', boxes) : UI.el('p', '이 범위에 등록한 활동이 없습니다. 「1. 활동 등록」에서 등록해 주세요.', 'bad'),
+    UI.el('p', '학생이 참여하지 않은 활동은 자동으로 빠집니다.', 'muted')]);
 }
 
 /* ---------- 보낼 내용 보기 ---------- */
@@ -137,6 +156,7 @@ function packPreview(work, redraw) {
     return all.concat(s.negatives.map(function (n) { return { id: s.id, name: s.name, item: n }; }));
   }, []);
   const undecided = negatives.some(function (n) { return !n.item.decided; });
+  const cautions = ready.reduce(function (all, s) { return all.concat(s.cautions.map(function (c) { return { name: s.name, text: c.text, word: c.word }; })); }, []);
   const waiting = function () { return ready.filter(function (s) { return s.scenes.length && !Pack.scenes[s.id]; }).length; };
   /* 처리 방식이나 기록을 바꾼 뒤, 바뀐 내용으로 다시 보여 준다. */
   const again = async function (b) {
@@ -180,6 +200,7 @@ function packPreview(work, redraw) {
     const n = open();
     const left = Pack.changed ? '' : n ? '이름인지 고를 낱말 ' + n + '개가 남았습니다'
       : undecided && !Pack.agreed ? '위의 「부정적 내용 확인」을 먼저 해 주세요'
+        : cautions.length && !Pack.cautionOk ? '위의 「학생 본인의 일인지 확인」을 먼저 해 주세요'
         : waiting() ? '특성이 보인 장면을 ' + waiting() + '명 더 확인해 주세요' : '';
     make.textContent = Pack.changed ? '바꾼 방식으로 다시 보기' : left || ready.length + '명의 요청 만들기';
     make.disabled = !Pack.changed && (!!left || !ready.length);
@@ -188,7 +209,7 @@ function packPreview(work, redraw) {
   refresh();
   return UI.panel('보낼 내용 보기', [
     UI.el('p', '명단에 없는 사람의 이름은 앱이 찾지 못합니다. 이름이나 개인정보가 남아 있는지 직접 읽어 주세요.', 'bad')
-  ].concat(negatives.length ? [packNegatives(negatives, undecided, refresh)] : [], styleItems.length ? [UI.box('item', [UI.el('h3', '함께 보낼 문체·수업 자료')].concat(styleItems.map(line)))] : [], students.map(function (s) {
+  ].concat(negatives.length ? [packNegatives(negatives, undecided, refresh)] : [], cautions.length ? [packCautions(cautions, refresh)] : [], styleItems.length ? [UI.box('item', [UI.el('h3', '함께 보낼 문체·수업 자료')].concat(styleItems.map(line)))] : [], students.map(function (s) {
     const part = UI.box('item', [UI.el('h3', s.name + (s.skip ? ' - 제외: ' + s.skip : ''))]);
     s.dropped.forEach(function (d) {
       part.appendChild(UI.el('p', '보내지 않음: ' + d.text + ' (민감한 내용 "' + d.word + '", 기재 가능 여부는 별도 규정 확인)', 'bad'));
@@ -233,6 +254,15 @@ function packNegatives(list, undecided, refresh) {
     parts.push(agree);
   }
   return UI.box('item', parts);
+}
+
+/* 활동 주제와 같은 민감한 낱말이 든 기록지. 학생이 겪은 일이면 보내지 않아야 한다. */
+function packCautions(list, refresh) {
+  const ok = UI.check('모두 읽었고 학생 본인이 겪은 일이 아닙니다', Pack.cautionOk);
+  ok.box.addEventListener('change', function () { Pack.cautionOk = ok.box.checked; refresh(); });
+  return UI.box('item', [UI.el('h3', '학생 본인의 일인지 확인 ' + list.length + '건'),
+    UI.el('p', '활동 주제에 있는 민감한 낱말이 기록지에도 있습니다. 배운 내용이면 괜찮지만, 학생이 겪은 일이면 보내지 말고 「2. 기록지 입력」에서 그 부분을 지워 주세요.', 'bad')
+  ].concat(list.map(function (c) { return UI.el('p', c.name + ' - ' + c.text + ' ("' + c.word + '")'); }), [ok]));
 }
 
 /* 성격 낱말만 있는 학생에게 장면을 먼저 묻는다. */
@@ -280,12 +310,18 @@ function packMade() {
 
 /* 가린 글 한 줄과, 이름인지 고르는 칸 */
 function maskedItem(e, decisions, refresh) {
-  const box = UI.box('item', [UI.el('p', e.text + (e.handling ? ' (부정 · ' + e.handling + ')' : ''))]);
+  const box = UI.box('item', [UI.el('p', e.text + (e.handling ? ' (부정 · ' + e.handling + ')' : '') + (e.kind ? ' (' + e.kind + ')' : ''))]);
   if (e.text !== e.original) box.appendChild(UI.el('p', '원래 글: ' + e.original, 'muted'));
   e.suspects.forEach(function (x) {
     const key = e.ref + '|' + x.word;
     const choice = UI.select([['', '골라 주세요'], ['keep', '이름 아님 - 그대로 둠'], ['mask', '이름임 - 가림']], decisions[key] || '');
-    choice.addEventListener('change', function () { decisions[key] = choice.value; refresh(); });
+    choice.dataset.key = key;
+    choice.addEventListener('change', function () {
+      decisions[key] = choice.value;
+      /* 같은 활동이 여러 학생에게 나오면 한 번만 고르면 된다. */
+      document.querySelectorAll('select[data-key]').forEach(function (o) { if (o.dataset.key === key) o.value = choice.value; });
+      refresh();
+    });
     box.appendChild(UI.field('"' + x.word + '"은(는) 이름이나 학번일 수 있습니다', choice));
   });
   return box;

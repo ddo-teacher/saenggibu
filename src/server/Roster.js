@@ -228,6 +228,9 @@ App.Roster = (function () {
       const found = find(year, args.id);
       const has = R.list('관찰').some(function (o) { return o['학생ID'] === args.id && o['학년도'] === year; });
       if (has) throw new Error('관찰 기록이 있는 학생은 삭제할 수 없습니다. 상태를 「전출」로 바꿔 주세요.');
+      if (R.list('활동기록').some(function (r) { return r['학생ID'] === args.id && r['기록지내용']; })) {
+        throw new Error('활동 기록지가 있는 학생은 삭제할 수 없습니다. 상태를 「전출」로 바꿔 주세요.');
+      }
       const subjects = App.Subjects.list(year).map(function (s) { return s.id; });
       R.remove('수강', R.list('수강').filter(function (e) {
         return e['학생ID'] === args.id && subjects.indexOf(e['과목ID']) >= 0;

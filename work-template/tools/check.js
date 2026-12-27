@@ -33,14 +33,17 @@ for (const name of names) {
       continue;
     }
   }
-  const pack = { rules: request.rules, dates: request.dates, owners: Check.owners(request.students) };
+  const pack = { rules: request.rules, dates: request.dates, owners: request.kind === 'transcribe' ? {} : Check.owners(request.students) };
   const tally = { 통과: 0, '근거 부족': 0, '고칠 점': 0, '쓰지 않음': 0 };
   const lines = request.students.map((s) => {
     const mine = results.filter((r) => r && r.code === s.code);
     let state = '쓰지 않음';
     let notes = [];
     if (mine.length > 1) { state = '고칠 점'; notes = ['같은 학생의 결과가 두 개 있습니다.']; }
-    if (mine.length === 1 && request.kind === 'factcheck') {
+    if (mine.length === 1 && request.kind === 'transcribe') {
+      state = typeof mine[0].text === 'string' ? '통과' : '고칠 점';
+      if (state !== '통과') notes = ['text가 없습니다.'];
+    } else if (mine.length === 1 && request.kind === 'factcheck') {
       state = Check.issues(mine[0], s.current.length) ? '통과' : '고칠 점';
       if (state !== '통과') notes = ['issues 형식이나 문장 번호가 올바르지 않습니다.'];
     } else if (mine.length === 1) {

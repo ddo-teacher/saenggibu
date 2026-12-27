@@ -4,19 +4,21 @@
  */
 App.Work = (function () {
   const R = App.Repo;
-  const AREAS = ['세특', '행특'];
+  const AREAS = ['세특', '행특', '자율활동'];
+  const RANGES = ['1', '2', '1년'];
   const CHECKS = ['내가 관찰·평가한 사실과 일치한다', '과장되거나 다른 학생의 내용이 섞이지 않았다'];
   const NEGATIVE_CHECK = '부정적 기록과 반대로 읽히는 문장이 없다';
   const DONE = '검토 완료';
   const ENTERED = '나이스 입력 완료';
   const STALE = '관찰 기록이 바뀌기 전의 결과입니다. 바뀐 기록과 맞는지 확인하거나 다시 요청해 주세요.';
 
-  /* 행특은 1년 단위이므로 두 학기 기록을 모두 쓴다. */
+  /* 행특은 1년 단위이므로 두 학기 기록을 모두 쓴다. 자율활동은 교사가 범위를 고른다. */
   function keyOf(args) {
     const year = String(args.year);
     const semester = String(args.semester);
     App.requireTerm(year, semester);
     if (AREAS.indexOf(args.area) < 0) throw new Error('아직 만들지 않은 영역입니다.');
+    if (args.area === '자율활동' && RANGES.indexOf(args.range) < 0) throw new Error('작성 범위를 골라 주세요.');
     let subject = null;
     if (args.area === '세특') {
       subject = App.Subjects.list(year).find(function (s) { return s.id === args.subjectId && s.semester === semester; });
@@ -24,7 +26,7 @@ App.Work = (function () {
     }
     return {
       year: year, semester: semester, area: args.area, subjectId: subject ? subject.id : '', subject: subject,
-      range: args.area === '행특' ? '1년' : semester
+      range: args.area === '행특' ? '1년' : args.area === '자율활동' ? args.range : semester
     };
   }
 
@@ -37,7 +39,7 @@ App.Work = (function () {
 
   /* 관찰 기록과 수행한 활동. 수행한 활동만으로는 초안을 쓰지 않는다. */
   function evidenceOf(key) {
-    const out = {};
+    const out = key.area === '자율활동' ? App.Activities.evidence(key.year, key.range) : {};
     const put = function (id, e) { (out[id] = out[id] || []).push(e); };
     R.list('관찰').forEach(function (o) {
       if (o['학년도'] !== key.year || o['영역'] !== key.area || o['과목ID'] !== key.subjectId) return;
@@ -55,7 +57,7 @@ App.Work = (function () {
 
   /* 학생의 기록 전체. 추가·수정·삭제 중 하나라도 있으면 값이 달라진다. */
   function versionOf(list) {
-    return Check.hash((list || []).map(function (o) { return o.id + Check.hash(o.tone + '|' + o.text); }).join());
+    return Check.hash((list || []).map(function (o) { return o.id + Check.hash(o.tone + '|' + o.text + (o.act ? '|' + o.date : '')); }).join());
   }
 
   /* 문안이 근거로 쓴 기록만의 값 */
@@ -65,9 +67,14 @@ App.Work = (function () {
     }));
   }
 
-  /* 합산 그룹이 같은 다른 과목의 문안 분량을 뺀 학생별 한도 */
+  /* 합산 그룹이 같은 다른 과목이나 자율활동의 다른 학기 문안 분량을 뺀 학생별 한도 */
   function limits(key, rules) {
     const used = {};
+    if (key.area === '자율활동' && key.range !== '1년') {
+      const docs = App.Drafts.latest({ year: key.year, range: key.range === '1' ? '2' : '1', area: key.area, subjectId: '' });
+      /* 두 학기 글을 이어 붙일 때 들어갈 한 칸도 뺀다. */
+      Object.keys(docs).forEach(function (id) { used[id] = { chars: docs[id].chars + 1, bytes: docs[id].bytes + 1 }; });
+    }
     const group = key.subject && key.subject.group;
     if (group) {
       App.Subjects.list(key.year).filter(function (s) { return s.id !== key.subjectId && s.group === group; }).forEach(function (s) {
@@ -96,23 +103,28 @@ App.Work = (function () {
     const versions = App.Drafts.all(key);
     const materials = key.subjectId ? App.Materials.confirmed(key.subjectId) : [];
     const latest = App.Drafts.latest(key, versions);
-    const common = Check.commonWords(materials.map(function (m) { return m.text; }).concat(key.subject ? key.subject.name : []));
+    const evidence = evidenceOf(key);
+    const topics = {};
+    Object.keys(evidence).forEach(function (id) {
+      topics[id] = evidence[id].map(function (e) { return e.topic || ''; }).join(' ');
+    });
+    const common = Check.commonWords(materials.map(function (m) { return m.text; }).concat(key.subject ? key.subject.name : [], key.area === '자율활동' ? App.Activities.list(key.year).map(function (a) { return a.topic + ' ' + a.goal; }) : []));
     const shapes = {};
     Object.keys(latest).forEach(function (id) {
       shapes[id] = latest[id].sentences.map(function (s) { return Check.shape(s.text, common); });
     });
     return {
-      key: key, rules: rules, versions: versions, latest: latest, shapes: shapes, common: common, evidence: evidenceOf(key),
+      key: key, rules: rules, versions: versions, latest: latest, shapes: shapes, common: common, evidence: evidence, topics: topics,
       limitOf: rules ? limits(key, rules) : null, mask: App.Mask.prepare(), materials: materials,
       examples: App.Style.textsOf(key.area, key.subjectId), sensitive: App.Mask.sensitive()
     };
   }
 
-  /* 행특에서 교사가 더 확인할 것. 자동으로 판단할 수 없는 내용이다. */
-  function behaviorChecks(c, d) {
-    if (c.key.area !== '행특') return [];
-    const out = (c.evidence[d.studentId] || []).some(function (e) { return e.tone === '부정'; }) ? [NEGATIVE_CHECK] : [];
-    const word = c.sensitive(d.text);
+  /* 행특과 자율활동에서 교사가 더 확인할 것. 자동으로 판단할 수 없는 내용이다. */
+  function moreChecks(c, d) {
+    if (c.key.area === '세특') return [];
+    const out = c.key.area === '행특' && (c.evidence[d.studentId] || []).some(function (e) { return e.tone === '부정'; }) ? [NEGATIVE_CHECK] : [];
+    const word = c.sensitive(d.text, c.topics[d.studentId]);
     return word ? out.concat('민감할 수 있는 내용("' + word + '")을 적어도 되는지 기재요령에서 확인했다') : out;
   }
 
@@ -122,7 +134,8 @@ App.Work = (function () {
    */
   function inspect(c, d) {
     const id = d.studentId;
-    const known = (c.evidence[id] || []).map(function (e) { return e.id; });
+    const mineAll = c.evidence[id] || [];
+    const known = mineAll.map(function (e) { return e.id; });
     const problems = [];
     const blockers = [];
     const block = function (text) { if (blockers.indexOf(text) < 0) blockers.push(text); };
@@ -135,11 +148,16 @@ App.Work = (function () {
       if ((s.flags || []).indexOf('없는 근거 번호') >= 0 && alive.length) flags.push('없는 근거 번호');
       if (near.length) flags.push('다른 학생 문안과 비슷함');
       if (Check.copied(s.text, c.examples, 15)) flags.push('문체 예시와 15자 이상 같음');
+      if (c.key.area === '자율활동') {
+        if (Check.copiedSheet(s.text, mineAll)) flags.push('기록지와 15자 이상 같음');
+        App.Activities.wrongDates(s.text, mineAll.filter(function (e) { return e.act && alive.indexOf(e.id) >= 0; }).map(function (e) { return e.date; }))
+          .forEach(function (x) { flags.push('이 문장의 활동 날짜가 아님: ' + x); });
+      }
       if (s.issue) flags.push('근거에 없는 세부 사실일 수 있음: ' + s.issue);
       flags.forEach(function (f) { problems.push((i + 1) + '번째 문장 - ' + f); });
       return { text: s.text, evidence: alive, flags: flags, near: near };
     });
-    const out = Object.assign({}, d, { sentences: sentences, words: [], checks: CHECKS.concat(behaviorChecks(c, d)) });
+    const out = Object.assign({}, d, { sentences: sentences, words: [], checks: CHECKS.concat(moreChecks(c, d)) });
     if (d.problems.indexOf(STALE) >= 0) problems.push(STALE);
     if (!c.rules) block('기재규정이 승인되지 않았습니다.');
     else {
@@ -168,18 +186,22 @@ App.Work = (function () {
     const key = keyOf(args);
     const c = context(key);
     const style = App.Style.forWriting(key.area, key.subjectId, '', false);
+    const people = studentsOf(key);
+    const pending = key.area === '자율활동' ? App.Activities.pending(key.year, key.range, people.map(function (s) { return s.id; })) : {};
     const levels = key.subjectId ? App.Materials.levels(key.subjectId) : {};
     return {
       materials: c.materials.length,
-      candidates: key.subjectId ? App.Materials.candidates(key.subjectId) : [],
+      candidates: key.subjectId ? App.Materials.candidates(key.subjectId) : key.area === '자율활동' ? App.Materials.candidates(App.Materials.activityKey(key.year)) : [],
       style: { card: !!style.card, examples: style.examples.length },
       limit: c.rules && { maxChars: c.rules.maxChars, maxBytes: c.rules.maxBytes, testOnly: c.rules.testOnly },
-      students: studentsOf(key).map(function (s) {
+      activities: key.area === '자율활동' ? App.Activities.list(key.year).filter(function (a) { return key.range === '1년' || a.semester === key.range; })
+        .map(function (a) { return { id: a.id, topic: a.topic, date: a.date }; }) : [],
+      students: people.map(function (s) {
         const evidence = (c.evidence[s.id] || []).map(function (e) {
-          return Object.assign({ sensitive: key.area === '행특' && c.sensitive(e.text) || '' }, e);
+          return Object.assign({ sensitive: key.area !== '세특' && e.source !== '활동' && c.sensitive(e.text, e.topic) || '' }, e);
         });
         return {
-          id: s.id, name: s.name, place: { grade: s.grade, klass: s.klass, number: s.number }, level: levels[s.id] || '',
+          id: s.id, name: s.name, place: { grade: s.grade, klass: s.klass, number: s.number }, level: levels[s.id] || '', pending: pending[s.id] || null,
           count: evidence.filter(function (e) { return e.observed; }).length, evidence: evidence,
           limit: c.rules ? c.limitOf(s.id) : null,
           draft: c.latest[s.id] ? inspect(c, c.latest[s.id]) : null
@@ -231,7 +253,7 @@ App.Work = (function () {
         if (text && s.fact && !evidence.length) {
           const id = observationId(i);
           facts.push({
-            '관찰ID': id, '학년도': o.key.year, '학기': o.key.semester, '학생ID': o.id, '영역': o.key.area,
+            '관찰ID': id, '학년도': o.key.year, '학기': o.key.range === '1년' ? o.key.semester : o.key.range, '학생ID': o.id, '영역': o.key.area,
             '과목ID': o.key.subjectId, '내용': text, '성향': '보통', '출처': '사실확인'
           });
           evidence.push(id);
@@ -248,7 +270,7 @@ App.Work = (function () {
       App.Drafts.add(o.key, [{
         studentId: o.id, text: text, chars: size.chars, bytes: size.bytes, target: o.d ? o.d.target : o.c.rules ? o.c.rules.maxChars : 0,
         status: '수정 중', author: '교사수정',
-        extra: { sentences: sentences, missing: o.d ? o.d.missing : [], excluded: o.d ? o.d.excluded : [], handling: o.d ? o.d.handling : {}, problems: [] }
+        extra: { sentences: sentences, missing: o.d ? o.d.missing : [], excluded: o.d ? o.d.excluded : [], handling: o.d ? o.d.handling : {}, activities: o.d ? o.d.activities : null, problems: [] }
       }]);
     });
     return get(args);

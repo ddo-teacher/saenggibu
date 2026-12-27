@@ -7,6 +7,7 @@ description: requests 폴더의 요청 파일로 문안을 쓰고 results 폴더
 1. `node tools/check.js`를 실행해 남은 꾸러미와 학생을 확인한다. 남은 것이 없으면 알려 주고 끝낸다.
 2. 꾸러미를 하나씩 처리한다. `requests/꾸러미ID.json`을 읽고 `instructions`, `rules`, `style`을 지킨다.
    `kind`가 `factcheck`이면 문안을 쓰지 않는다. `instructions`의 형식대로 학생마다 `issues`만 적어 저장하고 4번에서 형식만 확인한다.
+   `kind`가 `transcribe`이면 `images` 폴더에서 `students`의 `image` 파일을 하나씩 읽고, `instructions`의 형식대로 학생마다 `text`와 `unclear`만 적어 저장한다. 이미지가 없으면 그 학생은 쓰지 말고 마지막에 알린다.
 3. 학생을 **한 명씩** 쓴다. 그 학생의 `evidence`만 보고 쓰고, 한 명을 끝낼 때마다 `results/꾸러미ID.json`에 저장한다. 앞서 저장한 학생의 결과는 지우지 않는다.
 
 ```json

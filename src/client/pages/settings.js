@@ -52,8 +52,12 @@ async function downloadBackup() {
 }
 
 function saveFile(name, text) {
+  saveBlob(name, new Blob([text], { type: 'application/json' }));
+}
+
+function saveBlob(name, blob) {
   const link = UI.el('a');
-  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  link.href = URL.createObjectURL(blob);
   link.download = name;
   document.body.appendChild(link);
   link.click();

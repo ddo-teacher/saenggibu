@@ -9,6 +9,15 @@ App.Materials = (function () {
     return String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim();
   }
 
+  /* 자율활동의 후보 문장은 과목이 없으므로 학년도별 이름 아래에 둔다. */
+  function activityKey(year) {
+    return '자율활동:' + year;
+  }
+
+  function requireOpen(id, year) {
+    if (id !== activityKey(year)) App.Subjects.requireOpen(id, year);
+  }
+
   function rowsOf(subjectId) {
     return R.list('과목자료').filter(function (m) { return m['과목ID'] === subjectId; });
   }
@@ -48,7 +57,7 @@ App.Materials = (function () {
 
   function view(args) {
     const id = String(args.subjectId);
-    App.Subjects.requireOpen(id, String(args.year));
+    requireOpen(id, String(args.year));
     const done = {};
     works(id).forEach(function (w) { (done[w.studentId] = done[w.studentId] || []).push(w.materialId); });
     return {
@@ -61,7 +70,7 @@ App.Materials = (function () {
   function change(work) {
     return function (args) {
       R.withLock(function () {
-        App.Subjects.requireOpen(String(args.subjectId), String(args.year));
+        requireOpen(String(args.subjectId), String(args.year));
         work(args, String(args.subjectId));
       });
       return view(args);
@@ -148,7 +157,7 @@ App.Materials = (function () {
   }
 
   return {
-    view: view, save: save, confirm: confirm, remove: remove, saveStudents: saveStudents,
+    activityKey: activityKey, requireOpen: requireOpen, view: view, save: save, confirm: confirm, remove: remove, saveStudents: saveStudents,
     confirmed: confirmed, candidates: candidates, works: works, levels: levels, addAnswer: addAnswer
   };
 })();

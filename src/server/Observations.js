@@ -145,7 +145,7 @@ App.Observations = (function () {
   }
 
   return {
-    areas: AREAS, tones: TONES, kinds: KINDS, behaviorKinds: BEHAVIOR_KINDS, isTrait: isTrait,
+    areas: AREAS, tones: TONES, kinds: KINDS, behaviorKinds: BEHAVIOR_KINDS, isTrait: isTrait, realDate: realDate,
     list: list, save: save, edit: edit, remove: remove, keywords: keywords, saveKeywords: saveKeywords
   };
 })();

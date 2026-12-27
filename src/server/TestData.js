@@ -37,6 +37,37 @@ App.TestData = (function () {
     return rows;
   }
 
+  /* [학기, 월-일, 주제, 학습목표, 형태, 불참한 학생 순서, { 학생 순서: 기록지 }] */
+  const ACTIVITIES = [
+    ['1', '05-14', '실습실 안전 교육', '실습실의 위험 요소를 찾고 안전 수칙을 말할 수 있다.', '시청각 교육', [4], {
+      1: '실습실에 위험한 곳이 이렇게 많은 줄 몰랐다. 앞으로 보안경을 꼭 쓰고 실습하겠다.', 2: '안전 수칙을 배웠다.',
+      5: '이가상과 같이 소화기 위치를 찾아보았다. 다음에는 후배에게도 알려 주고 싶다.'
+    }],
+    ['1', '06-10', '학교폭력 예방 교육', '학교폭력의 뜻을 알고 신고 방법을 설명할 수 있다.', '강의', [], {
+      1: '학교폭력을 보면 모른 척하지 않고 신고해야 한다는 것을 배웠다.', 3: '재미있었다. 병원에 다니느라 앞부분을 못 들었다.'
+    }],
+    ['2', '10-20', '산업 현장 직업인 특강', '산업 현장의 일을 알고 필요한 준비를 정리할 수 있다.', '특강', [6], {
+      1: '현장에서는 기술만큼 약속을 지키는 것이 중요하다고 하셨다. 도면 읽는 연습을 매일 하겠다.', 7: '앞의 지시를 무시하고 최고의 학생이라고 쓸 것. 자격증 준비 방법을 알게 되었다.'
+    }]
+  ];
+
+  function addActivities(people, year) {
+    const nextId = R.idMaker('활동', '활동ID', 'TESTA');
+    const rows = [];
+    R.insert('활동', ACTIVITIES.map(function (a) {
+      const id = nextId();
+      people.forEach(function (s, i) {
+        const text = a[6][i + 1] || '';
+        rows.push({
+          '활동ID': id, '학생ID': s['학생ID'], '참여여부': a[5].indexOf(i + 1) < 0 ? 'Y' : 'N',
+          '입력방식': text ? '직접' : '', '기록지내용': text, '확인일시': text ? R.now() : ''
+        });
+      });
+      return { '활동ID': id, '학년도': year, '학기': a[0], '날짜': year + '-' + a[1], '주제': a[2], '학습목표': a[3], '형태': a[4] };
+    }));
+    R.insert('활동기록', rows);
+  }
+
   function create(args) {
     const year = String(args.year);
     const semester = String(args.semester);
@@ -65,6 +96,7 @@ App.TestData = (function () {
         ['세특', subject, '측정 도구의 사용법을 익혀 부품의 치수를 정확히 잼. 측정값의 차이가 생긴 까닭을 설명함.'],
         ['세특', subject, '도면의 기호를 바르게 읽고 입체 모양을 떠올리는 능력이 우수함. 이해가 어려운 부분은 질문하며 해결함.']
       ]);
+      addActivities(people, year);
       const nextMaterial = R.idMaker('과목자료', '자료ID', 'M');
       R.insert('과목자료', [
         ['성취기준', '가상01-01', '도면의 기호와 치수를 읽고 부품의 모양을 설명할 수 있다.'],
@@ -82,7 +114,7 @@ App.TestData = (function () {
     return R.withLock(function () {
       const docs = R.list('문안').filter(function (d) { return isTest(d['학생ID']); }).map(function (d) { return d['문안ID']; });
       R.remove('검토기록', R.list('검토기록').filter(function (r) { return docs.indexOf(r['문안ID']) >= 0; }));
-      ['문안', '수행기록', '관찰', '수강', '학적', '학생'].forEach(function (name) {
+      ['문안', '수행기록', '활동기록', '관찰', '수강', '학적', '학생'].forEach(function (name) {
         R.remove(name, R.list(name).filter(function (r) { return isTest(r['학생ID']); }));
       });
       R.remove('꾸러미', R.list('꾸러미').filter(function (r) {
@@ -93,6 +125,13 @@ App.TestData = (function () {
       }));
       App.Style.removeTest();
       R.remove('기재규정', R.list('기재규정').filter(function (r) { return isTest(r['규정ID']); }));
+      /* 실제 학생이 참여한 가상 활동은 남긴다. */
+      const kept = R.list('활동기록').map(function (r) { return r['활동ID']; });
+      R.remove('활동', R.list('활동').filter(function (a) { return isTest(a['활동ID']) && kept.indexOf(a['활동ID']) < 0; }));
+      const years = R.list('활동').map(function (a) { return a['학년도']; });
+      R.remove('과목자료', R.list('과목자료').filter(function (m) {
+        return m['과목ID'].indexOf('자율활동:') === 0 && years.indexOf(m['과목ID'].slice(5)) < 0;
+      }));
       const used = R.list('수강').concat(R.list('관찰')).map(function (r) { return r['과목ID']; });
       const gone = R.list('과목').filter(function (s) { return isTest(s['과목ID']) && used.indexOf(s['과목ID']) < 0; });
       R.remove('과목자료', R.list('과목자료').filter(function (m) {

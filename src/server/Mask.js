@@ -108,11 +108,12 @@ App.Mask = (function () {
     };
   }
 
-  /* 글에 든 민감한 낱말을 찾는 함수를 돌려준다. 자동 감지는 놓칠 수 있다. */
+  /* 글에 든 민감한 낱말을 찾는 함수를 돌려준다. allowed에 있는 낱말은 넘어간다. 자동 감지는 놓칠 수 있다. */
   function sensitive() {
     const words = (R.readSettings()['민감낱말'] || SENSITIVE).split(',').map(function (w) { return w.trim(); }).filter(Boolean);
-    return function (text) {
-      return words.find(function (w) { return text.toUpperCase().indexOf(w.toUpperCase()) >= 0; });
+    const has = function (text, w) { return text.toUpperCase().indexOf(w.toUpperCase()) >= 0; };
+    return function (text, allowed) {
+      return words.find(function (w) { return has(text, w) && !(allowed && has(allowed, w)); });
     };
   }
 

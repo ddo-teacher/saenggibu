@@ -58,11 +58,11 @@ function materialForm(data, old, run, redraw) {
 }
 
 /* 과목 단위 요청: 보낼 내용 확인 → 복사 → 답 붙여넣기. state는 newAsk()로 만든다. */
-function askClaude(kind, state, label, redraw) {
+function askClaude(kind, state, label, redraw, args) {
   const make = async function (b, confirmed) {
     b.disabled = true;
     try {
-      const r = await UI.call('createSubjectPackage', lessonArgs({ kind: kind, text: state.text, decisions: state.decisions, confirmed: confirmed }));
+      const r = await UI.call('createSubjectPackage', Object.assign({}, args || lessonArgs(), { kind: kind, text: state.text, decisions: state.decisions, confirmed: confirmed }));
       state.ask = r.ask || null;
       state.made = r.ask ? null : r;
       UI.say(r.ask ? '' : '요청을 만들었습니다. 복사해서 클로드 새 채팅에 붙여넣으세요.');
@@ -96,7 +96,7 @@ function askClaude(kind, state, label, redraw) {
       const r = await UI.call('importResult', { text: answer.value });
       Object.assign(state, newAsk());
       UI.say(r.report.map(function (x) { return x.name + ': ' + x.state + ' ' + x.notes.join(' '); }).join(' / '));
-      UI.show('subject');
+      UI.show(UI.current);
     } catch (e) {
       UI.say(e.message, true);
       b.disabled = false;
