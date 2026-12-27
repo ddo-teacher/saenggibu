@@ -78,7 +78,7 @@ test('지시문이 AI_RULES 문서와 같다', () => {
   const md = fs.readFileSync(path.join(ROOT, 'docs/AI_RULES.md'), 'utf8');
   const App = {};
   new Function('App', fs.readFileSync(path.join(ROOT, 'src/server/Prompts.js'), 'utf8'))(App);
-  const titles = { common: '## 1. 공통 지시문', 세특: '### 세특', 자율활동: '### 자율활동', 행특: '### 행특', revise: '### 고치기' };
+  const titles = { common: '## 1. 공통 지시문', 세특: '### 세특', 자율활동: '### 자율활동', 행특: '### 행특', revise: '### 고치기', style: '## 4. 문체 카드' };
   Object.entries(titles).forEach(([key, title]) => {
     assert.strictEqual(App.Prompts[key], md.slice(md.indexOf(title)).match(/```\n([\s\S]*?)\n```/)[1], key);
   });

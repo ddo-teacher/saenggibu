@@ -57,6 +57,14 @@ App.TestData = (function () {
       }));
       R.insert('과목', [{ '과목ID': subject, '학년도': year, '학기': semester, '학년': '1', '과목명': '가상 과목', '유형': '기타' }]);
       R.insert('수강', people.map(function (s) { return { '과목ID': subject, '학생ID': s['학생ID'] }; }));
+      App.Style.addTest([
+        ['행특', '', '맡은 일을 미루지 않고 끝까지 해내는 책임감이 돋보임. 학급의 궂은일을 먼저 찾아 하며 급우에게 신뢰를 얻음.'],
+        ['행특', '', '차분한 태도로 다른 사람의 말을 귀담아듣는 배려심을 지님. 의견이 다를 때에도 상대를 존중하며 의견을 나눔.'],
+        ['행특', '', '새로운 일에 대한 호기심이 많음. 낯선 과제를 만나면 스스로 방법을 찾아보며 꾸준히 성장하는 모습을 보임.'],
+        ['세특', subject, '작업 순서를 이해하고 안전 수칙을 지키며 실습에 참여함. 결과물을 스스로 점검하고 부족한 부분을 고쳐 완성도를 높임.'],
+        ['세특', subject, '측정 도구의 사용법을 익혀 부품의 치수를 정확히 잼. 측정값의 차이가 생긴 까닭을 설명함.'],
+        ['세특', subject, '도면의 기호를 바르게 읽고 입체 모양을 떠올리는 능력이 우수함. 이해가 어려운 부분은 질문하며 해결함.']
+      ]);
       R.insert('관찰', samples(people, subject, year, semester));
     });
   }
@@ -69,8 +77,10 @@ App.TestData = (function () {
       });
       R.remove('꾸러미', R.list('꾸러미').filter(function (r) {
         const students = JSON.parse(r['학생코드연결JSON']).students;
-        return Object.keys(students).every(function (code) { return isTest(students[code].id); });
+        const codes = Object.keys(students);
+        return codes.length && codes.every(function (code) { return isTest(students[code].id); });
       }));
+      App.Style.removeTest();
       R.remove('기재규정', R.list('기재규정').filter(function (r) { return isTest(r['규정ID']); }));
       const used = R.list('수강').concat(R.list('관찰')).map(function (r) { return r['과목ID']; });
       R.remove('과목', R.list('과목').filter(function (s) {

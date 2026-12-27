@@ -52,7 +52,7 @@ function packRequest(work, redraw) {
     parts.push(UI.field('과목', subject));
   }
   if (!work.limit) {
-    parts.push(UI.el('p', '승인된 기재규정이 없어 아직 요청을 만들 수 없습니다. 지금은 「설정」에서 만든 가상 학생으로만 시험할 수 있습니다.'));
+    parts.push(UI.el('p', '「기재규정」에서 이 영역과 공통 규정을 모두 승인해야 요청을 만들 수 있습니다. 가상 학생으로 시험하려면 「설정」에서 가상 학생을 만들어 주세요.'));
     return UI.panel('클로드에 보낼 요청 만들기', parts);
   }
   if (work.limit.testOnly) parts.push(UI.el('p', '시험용 규정을 쓰고 있습니다. 가상 학생의 요청만 만들 수 있습니다.', 'bad'));
@@ -60,6 +60,8 @@ function packRequest(work, redraw) {
     parts.push(UI.el('p', '대상 학생이 없습니다.'));
     return UI.panel('클로드에 보낼 요청 만들기', parts);
   }
+  parts.push(UI.el('p', '문체 카드 ' + (work.style.card ? '있음' : '없음') + ' · 함께 보낼 문체 예시 ' + work.style.examples + '개' +
+    (work.style.card || work.style.examples ? '' : ' (「나의 문체」에서 등록하면 내 글과 더 비슷해집니다)'), 'muted'));
   if (!Pack.target) Pack.target = work.limit.maxChars;
   const kind = UI.select([['draft', '초안'], ['revise', '고치기 요청']], Pack.kind);
   kind.addEventListener('change', function () { Pack.kind = kind.value; Pack.picked = null; redraw(); });
@@ -92,7 +94,7 @@ function packRequest(work, redraw) {
     b.disabled = true;
     try {
       Pack.decisions = {};
-      Pack.preview = (await UI.call('previewPackage', packArgs({ studentIds: order }))).students;
+      Pack.preview = await UI.call('previewPackage', packArgs({ studentIds: order }));
       Pack.made = [];
       UI.say('');
       redraw();
@@ -108,13 +110,14 @@ function packRequest(work, redraw) {
 /* ---------- 보낼 내용 보기 ---------- */
 
 function packPreview(work, redraw) {
-  const students = Pack.preview;
+  const students = Pack.preview.students;
+  const style = Pack.preview.style;
+  const styleItems = style.examples.concat(style.card || []);
+  const exampleIds = style.examples.map(function (e) { return e.ref; });
   const ready = students.filter(function (s) { return !s.skip; });
   const open = function () {
-    return ready.reduce(function (n, s) {
-      return n + s.evidence.concat(s.current).reduce(function (m, e) {
-        return m + e.suspects.filter(function (x) { return !Pack.decisions[e.ref + '|' + x.word]; }).length;
-      }, 0);
+    return ready.reduce(function (all, s) { return all.concat(s.evidence, s.current); }, styleItems).reduce(function (n, e) {
+      return n + e.suspects.filter(function (x) { return !Pack.decisions[e.ref + '|' + x.word]; }).length;
     }, 0);
   };
   const make = UI.button('', async function (b) {
@@ -123,7 +126,7 @@ function packPreview(work, redraw) {
     try {
       while (ids.length) {
         UI.say('요청을 만드는 중입니다. 남은 학생 ' + ids.length + '명');
-        Pack.made.push(await UI.call('createPackage', packArgs({ studentIds: ids.slice(0, Pack.size) })));
+        Pack.made.push(await UI.call('createPackage', packArgs({ studentIds: ids.slice(0, Pack.size), exampleIds: exampleIds })));
         ids.splice(0, Pack.size);
       }
       Pack.preview = null;
@@ -145,21 +148,11 @@ function packPreview(work, redraw) {
     make.textContent = n ? '이름인지 고를 낱말 ' + n + '개가 남았습니다' : ready.length + '명의 요청 만들기';
     make.disabled = n > 0 || !ready.length;
   };
-  const line = function (e) {
-    const box = UI.box('item', [UI.el('p', e.text)]);
-    if (e.text !== e.original) box.appendChild(UI.el('p', '원래 기록: ' + e.original, 'muted'));
-    e.suspects.forEach(function (x) {
-      const key = e.ref + '|' + x.word;
-      const choice = UI.select([['', '골라 주세요'], ['keep', '이름 아님 - 그대로 보냄'], ['mask', '이름임 - 가려서 보냄']], Pack.decisions[key] || '');
-      choice.addEventListener('change', function () { Pack.decisions[key] = choice.value; refresh(); });
-      box.appendChild(UI.field('"' + x.word + '"은(는) 학생 이름이나 학번과 같습니다', choice));
-    });
-    return box;
-  };
+  const line = function (e) { return maskedItem(e, Pack.decisions, refresh); };
   refresh();
   return UI.panel('보낼 내용 보기', [
     UI.el('p', '명단에 없는 사람의 이름은 앱이 찾지 못합니다. 이름이나 개인정보가 남아 있는지 직접 읽어 주세요.', 'bad')
-  ].concat(students.map(function (s) {
+  ].concat(styleItems.length ? [UI.box('item', [UI.el('h3', '함께 보낼 문체 자료')].concat(styleItems.map(line)))] : [], students.map(function (s) {
     const part = UI.box('item', [UI.el('h3', s.name + (s.skip ? ' - 제외: ' + s.skip : ''))]);
     s.dropped.forEach(function (d) {
       part.appendChild(UI.el('p', '보내지 않음: ' + d.text + ' (민감한 내용 "' + d.word + '", 기재 가능 여부는 별도 규정 확인)', 'bad'));
@@ -183,14 +176,31 @@ function packMade() {
     return UI.box('item', [
       UI.el('strong', p.packageId + ' · ' + p.count + '명'),
       UI.box('row', [
-        UI.button('요청 복사(클로드 채팅)', async function () {
-          UI.say(await copyText(text) ? '복사했습니다. 클로드 새 채팅에 붙여넣으세요.' : '자동으로 복사하지 못했습니다. 아래 칸을 눌러 Ctrl+A, Ctrl+C로 복사해 주세요.');
-        }),
+        copyButton('요청 복사(클로드 채팅)', text),
         UI.button('요청 파일 받기(클로드 코드)', function () { saveFile(p.packageId + '.json', p.file); })
       ]),
       text
     ]);
   }), [UI.el('p', '이 화면을 떠나면 만든 요청이 사라집니다. 그 전에 복사하거나 파일로 받으세요.', 'muted')]));
+}
+
+/* 가린 글 한 줄과, 이름인지 고르는 칸 */
+function maskedItem(e, decisions, refresh) {
+  const box = UI.box('item', [UI.el('p', e.text)]);
+  if (e.text !== e.original) box.appendChild(UI.el('p', '원래 글: ' + e.original, 'muted'));
+  e.suspects.forEach(function (x) {
+    const key = e.ref + '|' + x.word;
+    const choice = UI.select([['', '골라 주세요'], ['keep', '이름 아님 - 그대로 둠'], ['mask', '이름임 - 가림']], decisions[key] || '');
+    choice.addEventListener('change', function () { decisions[key] = choice.value; refresh(); });
+    box.appendChild(UI.field('"' + x.word + '"은(는) 이름이나 학번일 수 있습니다', choice));
+  });
+  return box;
+}
+
+function copyButton(label, area) {
+  return UI.button(label, async function () {
+    UI.say(await copyText(area) ? '복사했습니다. 클로드 새 채팅에 붙여넣으세요.' : '자동으로 복사하지 못했습니다. 아래 칸을 눌러 Ctrl+A, Ctrl+C로 복사해 주세요.');
+  });
 }
 
 async function copyText(area) {

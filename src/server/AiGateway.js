@@ -54,7 +54,7 @@ App.AiGateway = (function () {
 
   function requireRules(key) {
     const rules = App.Rules.forArea(key.year, key.area);
-    if (!rules) throw new Error(key.year + '학년도 ' + key.area + '의 승인된 기재규정이 없습니다. 지금은 가상 학생으로만 시험할 수 있습니다. 「설정」에서 가상 학생을 만들어 주세요.');
+    if (!rules) throw new Error(key.year + '학년도 ' + key.area + '의 기재규정이 모두 승인되지 않았습니다. 「기재규정」 메뉴에서 확인해 주세요.');
     return rules;
   }
 
@@ -64,7 +64,9 @@ App.AiGateway = (function () {
     const rules = App.Rules.forArea(key.year, key.area);
     const evidence = evidenceOf(key);
     const drafts = App.Drafts.latest(key);
+    const style = App.Style.forWriting(key.area, key.subjectId, '', false);
     return {
+      style: { card: !!style.card, examples: style.examples.length },
       limit: rules && { maxChars: rules.maxChars, maxBytes: rules.maxBytes, testOnly: rules.testOnly },
       students: studentsOf(key).map(function (s) {
         return { id: s.id, name: s.name, place: s, count: (evidence[s.id] || []).length, draft: drafts[s.id] || null };
@@ -128,12 +130,22 @@ App.AiGateway = (function () {
       }
       return out;
     });
-    return { key: key, kind: kind, rules: rules, target: target, mask: mask, students: students };
+    const words = students.map(function (s) { return s.evidence.map(function (e) { return e.text; }).join(' '); }).join(' ');
+    const picked = App.Style.forWriting(key.area, key.subjectId, words, real, args.exampleIds);
+    const styleText = function (ref, text) {
+      const m = mask.text(text, '', function (word) { return decisions[ref + '|' + word]; });
+      return { ref: ref, original: text, text: m.text, suspects: m.suspects };
+    };
+    const style = {
+      card: picked.card ? styleText('card', picked.card) : null,
+      examples: picked.examples.map(function (e) { return styleText(e.id, e.text); })
+    };
+    return { key: key, kind: kind, rules: rules, target: target, mask: mask, students: students, style: style };
   }
 
   function preview(args) {
     const p = prepare(args);
-    return { students: p.students };
+    return { students: p.students, style: p.style };
   }
 
   function nextPackageId() {
@@ -146,6 +158,39 @@ App.AiGateway = (function () {
     return 'P-' + day + '-' + ('000' + (max + 1)).slice(-4);
   }
 
+  function requireChosen(where, items) {
+    items.forEach(function (e) {
+      const open = e.suspects.find(function (x) { return !x.choice; });
+      if (open) throw new Error(where + '의 "' + open.word + '"이 이름인지 먼저 골라 주세요.');
+    });
+  }
+
+  /* 등록한 예시로 문체 카드를 만드는 요청 */
+  function createStyle(args) {
+    const key = App.Style.keyOf(args);
+    const decisions = args.decisions || {};
+    return R.withLock(function () {
+      const mask = App.Mask.prepare();
+      const items = App.Style.view(args).examples.map(function (e) {
+        const m = mask.text(e.text, '', function (word) { return decisions[e.id + '|' + word]; });
+        return { ref: e.id, original: e.text, text: m.text, suspects: m.suspects };
+      });
+      if (!items.length) throw new Error('문체 예시를 먼저 등록해 주세요.');
+      /* 저장한 뒤 등록된 학생의 이름과 같은 낱말이 있으면 화면에서 다시 묻는다. */
+      if (items.some(function (e) { return e.suspects.some(function (x) { return !x.choice; }); })) return { ask: items };
+      const pack = {
+        packageId: nextPackageId(), kind: 'style', area: key.area, instructions: App.Prompts.style,
+        examples: items.map(function (e) { return e.text; })
+      };
+      if (mask.findName(pack.examples)) throw new Error('이름이나 학교명이 남아 있어 요청을 만들지 않았습니다.');
+      R.insert('꾸러미', [{
+        '꾸러미ID': pack.packageId, '종류': 'style', '상태': '대기', '근거버전': Check.hash(pack.examples.join('|')),
+        '학생코드연결JSON': JSON.stringify({ area: key.area, subjectId: key.subjectId, year: String(args.year), students: {} })
+      }]);
+      return { packageId: pack.packageId, count: items.length, text: chatText(pack) };
+    });
+  }
+
   /* 꾸러미 하나를 만든다. 이름이 남았거나 고르지 않은 낱말이 있으면 내용을 돌려주지 않는다. */
   function create(args) {
     const ids = args.studentIds || [];
@@ -153,12 +198,10 @@ App.AiGateway = (function () {
     if (ids.length > MAX_STUDENTS) throw new Error('한 꾸러미에는 ' + MAX_STUDENTS + '명까지 넣을 수 있습니다.');
     return R.withLock(function () {
       const p = prepare(args);
+      requireChosen('문체 자료', p.style.examples.concat(p.style.card || []));
       p.students.forEach(function (s) {
         if (s.skip) throw new Error(s.name + ': ' + s.skip);
-        s.evidence.concat(s.current).forEach(function (e) {
-          const open = e.suspects.find(function (x) { return !x.choice; });
-          if (open) throw new Error(s.name + ' 학생 기록의 "' + open.word + '"이 이름인지 먼저 골라 주세요.');
-        });
+        requireChosen(s.name + ' 학생 기록', s.evidence.concat(s.current));
       });
 
       const packageId = nextPackageId();
@@ -194,11 +237,11 @@ App.AiGateway = (function () {
       if (p.kind === 'revise') parts.push('[고치기]\n' + App.Prompts.revise);
       const pack = {
         packageId: packageId, kind: p.kind, area: p.key.area, instructions: parts.join('\n\n'), rules: p.rules.rules,
-        style: { card: '', examples: [] },
+        style: { card: p.style.card ? p.style.card.text : '', examples: p.style.examples.map(function (e) { return e.text; }) },
         materials: p.key.subject ? [{ type: '과목', text: p.mask.text(p.key.subject.name, '', function () { return 'keep'; }).text }] : [],
         dates: {}, students: students
       };
-      if (p.mask.findName([pack.materials, students])) throw new Error('이름이나 학교명이 남아 있어 요청을 만들지 않았습니다.');
+      if (p.mask.findName([pack.materials, pack.style, students])) throw new Error('이름이나 학교명이 남아 있어 요청을 만들지 않았습니다.');
       R.insert('꾸러미', [{
         '꾸러미ID': packageId, '종류': p.kind, '학생코드연결JSON': JSON.stringify(link),
         '근거버전': Check.hash(JSON.stringify(link.students)), '상태': '대기'
@@ -224,7 +267,17 @@ App.AiGateway = (function () {
       const row = R.list('꾸러미').find(function (r) { return r['꾸러미ID'] === packageId; });
       if (!row) throw new Error('이 앱에서 만든 꾸러미가 아닙니다: ' + packageId);
       const link = JSON.parse(row['학생코드연결JSON']);
+      if (row['종류'] === 'style') {
+        const card = answer.results[0] && answer.results[0].card;
+        if (answer.results.length !== 1 || typeof card !== 'string' || !card.trim()) throw new Error('결과에 문체 카드가 없습니다. 클로드의 답 전체를 붙여넣어 주세요.');
+        if (row['상태'] === '완료') throw new Error('이미 가져온 문체 카드입니다. 새 요청을 만들어 주세요.');
+        App.Style.putCard(link.area, link.subjectId, card);
+        R.update('꾸러미', [{ i: row._i, values: { '상태': '완료', '가져온일시': R.now() } }]);
+        return { packageId: packageId, saved: 1, report: [{ name: '문체 카드', state: '저장됨', notes: ['「나의 문체」에서 확인하고 고쳐 주세요.'] }] };
+      }
       const rules = requireRules({ year: link.year, area: link.area });
+      const real = Object.keys(link.students).some(function (code) { return link.students[code].id.indexOf('TEST') !== 0; });
+      if (real && rules.testOnly) throw new Error('승인하지 않은 기재규정이 있습니다. 「기재규정」에서 모두 승인한 뒤 결과를 가져와 주세요.');
       const done = App.Drafts.imported(packageId);
       const names = App.Mask.prepare();
       const people = {};
@@ -254,13 +307,13 @@ App.AiGateway = (function () {
         if (c.sentences.length && names.findName(c.text)) c.errors.push('문안에 이름이나 학교명이 있습니다.');
         if (c.errors.length) { line.notes = c.errors.concat(c.missing); return; }
         if (allVersion(now[s.id]) !== s.all) c.problems.push('관찰 기록이 바뀌기 전의 결과입니다. 바뀐 기록과 맞는지 확인하거나 다시 요청해 주세요.');
-        const real = function (id) { return s.evidence[id]; };
+        const realId = function (id) { return s.evidence[id]; };
         items.push({
           studentId: s.id, text: c.text, chars: c.size.chars, bytes: c.size.bytes, target: s.target,
           extra: {
             from: packageId + ':' + code, problems: c.problems, missing: c.missing,
-            sentences: c.sentences.map(function (x) { return { text: x.text, evidence: x.evidence.map(real), flags: x.flags }; }),
-            excluded: c.excluded.map(function (x) { return { evidence: real(x.evidence), reason: x.reason }; })
+            sentences: c.sentences.map(function (x) { return { text: x.text, evidence: x.evidence.map(realId), flags: x.flags }; }),
+            excluded: c.excluded.map(function (x) { return { evidence: realId(x.evidence), reason: x.reason }; })
           }
         });
         line.state = c.problems.length ? '저장됨 - 고칠 점 있음' : '저장됨';
@@ -275,5 +328,5 @@ App.AiGateway = (function () {
     });
   }
 
-  return { getWork: getWork, preview: preview, create: create, importResult: importResult };
+  return { getWork: getWork, preview: preview, create: create, createStyle: createStyle, importResult: importResult };
 })();

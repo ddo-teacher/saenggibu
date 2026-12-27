@@ -1,26 +1,52 @@
 /*
- * 기재규정. 한도와 금지 항목은 시트에서만 읽는다.
- * 규정ID가 TEST로 시작하는 줄은 가상 학생 시험용이며 실제 학생에게는 쓰지 않는다.
- * 확인하고 승인하는 화면은 P4에서 만든다.
+ * 기재규정(PRD 4.1). 한도와 금지 항목은 시트에서만 읽는다.
+ * 교사가 원문과 대조해 승인한 줄만 실제 학생에게 쓴다.
+ * 규정ID가 TEST로 시작하는 줄은 가상 학생 시험용이다.
  */
 App.Rules = (function () {
+  const AREAS = ['공통', '세특', '자율활동', '행특'];
+  const TYPES = ['한도', '금지', '원칙'];
+  const UNSURE = '기재요령 확인 필요';
   const R = App.Repo;
-  /* 시험용 초기값: PRD 2장의 2026학년도 값 */
-  const SEED = [
+
+  /* PRD 2장의 2026학년도 값. 승인 전에는 쓰이지 않는다. */
+  const LIMITS = [
     ['세특', '한도', '과목별 최대 분량', '500', '1500'],
     ['자율활동', '한도', '학년 단위 최대 분량', '500', '1500'],
-    ['행특', '한도', '최대 분량', '300', '900'],
-    ['공통', '금지', '공인어학시험: 토익, 토플, 텝스, TOEIC, TOEFL, TEPS', '', '']
+    ['행특', '한도', '최대 분량', '300', '900']
   ];
+  const TEST_SCORES = ['공통', '금지', '공인어학시험: 토익, 토플, 텝스, TOEIC, TOEFL, TEPS', '', ''];
+  const DEFAULTS = {
+    '2026': LIMITS.concat([
+      TEST_SCORES,
+      ['공통', '금지', '구체적인 기관명, 재학 학교를 알 수 있는 내용', '', ''],
+      ['공통', '원칙', '학생이 써서 낸 서술형 문장을 그대로 옮기지 않는다', '', ''],
+      ['행특', '원칙', '부정적 행동특성은 누가 기록을 바탕으로 적는다', '', ''],
+      ['공통', '금지', UNSURE + ' - 금지 항목 전체 목록(원문을 보고 항목마다 한 줄씩 추가)', '', ''],
+      ['공통', '원칙', UNSURE + ' - 자격증 명칭과 취득 사실을 항목별로 적을 수 있는지', '', ''],
+      ['세특', '원칙', UNSURE + ' - 전문교과와 NCS 실무과목의 세특 입력 방식', '', ''],
+      ['세특', '원칙', UNSURE + ' - 1·2학기를 합쳐 500자로 계산하는 과목의 범위', '', ''],
+      ['자율활동', '원칙', UNSURE + ' - 활동 날짜 표기 방식', '', '']
+    ])
+  };
+
+  const isTest = function (r) { return r['규정ID'].indexOf('TEST') === 0; };
+
+  function rowsOf(year) {
+    return R.list('기재규정').filter(function (r) { return r['학년도'] === year; });
+  }
+
+  function toRecord(year, id, s) {
+    return { '규정ID': id, '학년도': year, '영역': s[0], '종류': s[1], '내용': s[2], '최대글자': s[3], '최대바이트': s[4], '근거쪽': s[5] || '' };
+  }
+
+  /* ---------- 문안 작성에 쓸 규정 ---------- */
 
   function forArea(year, area) {
-    const rows = R.list('기재규정').filter(function (r) {
-      return r['학년도'] === year && (r['영역'] === area || r['영역'] === '공통');
-    });
-    const pick = function (test) {
-      const use = rows.filter(function (r) {
-        return test ? r['규정ID'].indexOf('TEST') === 0 : r['규정ID'].indexOf('TEST') !== 0 && r['승인일시'];
-      });
+    const rows = rowsOf(year).filter(function (r) { return r['영역'] === area || r['영역'] === '공통'; });
+    const real = rows.filter(function (r) { return !isTest(r); });
+    const waiting = real.filter(function (r) { return !r['승인일시']; }).length;
+    const pick = function (use, test) {
       const limit = use.find(function (r) { return r['종류'] === '한도' && r['영역'] === area; });
       const maxChars = limit ? Number(limit['최대글자']) : 0;
       const maxBytes = limit ? Number(limit['최대바이트']) : 0;
@@ -31,20 +57,99 @@ App.Rules = (function () {
           .map(function (r) { return { type: r['종류'], text: r['내용'] }; })
       };
     };
-    return pick(false) || pick(true);
+    return (waiting ? null : pick(real, false)) || pick(rows.filter(isTest), true);
   }
 
   function addTest(year) {
-    const has = R.list('기재규정').some(function (r) { return r['학년도'] === year && r['규정ID'].indexOf('TEST') === 0; });
-    if (has) return;
+    if (rowsOf(year).some(isTest)) return;
     const nextId = R.idMaker('기재규정', '규정ID', 'TESTR');
-    R.insert('기재규정', SEED.map(function (s) {
-      return {
-        '규정ID': nextId(), '학년도': year, '영역': s[0], '종류': s[1], '내용': s[2],
-        '최대글자': s[3], '최대바이트': s[4], '근거쪽': '시험용'
-      };
+    R.insert('기재규정', LIMITS.concat([TEST_SCORES]).map(function (s) {
+      return toRecord(year, nextId(), s.concat(['시험용']));
     }));
   }
 
-  return { forArea: forArea, addTest: addTest };
+  /* ---------- 확인하고 승인하기 ---------- */
+
+  function view(args) {
+    const year = String(args.year);
+    const real = rowsOf(year).filter(function (r) { return !isTest(r); });
+    return {
+      areas: AREAS, types: TYPES, hasDefaults: !!DEFAULTS[year],
+      rows: real.map(function (r) {
+        return {
+          id: r['규정ID'], area: r['영역'], type: r['종류'], text: r['내용'], maxChars: r['최대글자'],
+          maxBytes: r['최대바이트'], page: r['근거쪽'], approved: r['승인일시'], unsure: r['내용'].indexOf(UNSURE) >= 0
+        };
+      }).sort(function (a, b) {
+        return AREAS.indexOf(a.area) - AREAS.indexOf(b.area) || TYPES.indexOf(a.type) - TYPES.indexOf(b.type);
+      }),
+      status: AREAS.slice(1).map(function (area) {
+        const rules = forArea(year, area);
+        return {
+          area: area, ready: !!rules && !rules.testOnly,
+          waiting: real.filter(function (r) { return !r['승인일시'] && (r['영역'] === area || r['영역'] === '공통'); }).length
+        };
+      })
+    };
+  }
+
+  function find(args) {
+    const row = rowsOf(String(args.year)).find(function (r) { return r['규정ID'] === args.id && !isTest(r); });
+    if (!row) throw new Error('규정을 찾지 못했습니다. 화면을 새로 고쳐 주세요.');
+    return row;
+  }
+
+  function change(work) {
+    return function (args) {
+      R.withLock(function () { work(args, String(args.year)); });
+      return view(args);
+    };
+  }
+
+  const addDefaults = change(function (args, year) {
+    if (!DEFAULTS[year]) throw new Error(year + '학년도의 초기값이 없습니다. 기재요령을 보고 직접 추가해 주세요.');
+    if (rowsOf(year).some(function (r) { return !isTest(r); })) throw new Error('이미 규정이 있습니다.');
+    const nextId = R.idMaker('기재규정', '규정ID', 'R');
+    R.insert('기재규정', DEFAULTS[year].map(function (s) { return toRecord(year, nextId(), s); }));
+  });
+
+  /* 승인한 줄을 고치면 승인이 풀린다. */
+  const save = change(function (args, year) {
+    if (App.years().indexOf(year) < 0) throw new Error('등록되지 않은 학년도입니다.');
+    const text = String(args.text || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    const limit = args.type === '한도';
+    if (AREAS.indexOf(args.area) < 0 || TYPES.indexOf(args.type) < 0) throw new Error('영역과 종류를 골라 주세요.');
+    if (!text || text.length > 1000) throw new Error('내용을 1~1,000자로 적어 주세요.');
+    const number = function (v) { return /^[1-9]\d{0,4}$/.test(String(v)); };
+    if (limit && args.area === '공통') throw new Error('한도는 세특, 자율활동, 행특 중 하나에 적어 주세요.');
+    if (limit && !(number(args.maxChars) && number(args.maxBytes))) throw new Error('최대 글자와 최대 바이트를 숫자로 적어 주세요.');
+    const same = limit && rowsOf(year).some(function (r) {
+      return !isTest(r) && r['규정ID'] !== args.id && r['종류'] === '한도' && r['영역'] === args.area;
+    });
+    if (same) throw new Error(args.area + '의 한도가 이미 있습니다. 있는 줄을 고쳐 주세요.');
+    const values = toRecord(year, args.id, [args.area, args.type, text, limit ? args.maxChars : '', limit ? args.maxBytes : '', String(args.page || '').trim()]);
+    values['승인일시'] = '';
+    if (args.id) { R.update('기재규정', [{ i: find(args)._i, values: values }]); return; }
+    values['규정ID'] = R.idMaker('기재규정', '규정ID', 'R')();
+    R.insert('기재규정', [values]);
+  });
+
+  const approve = change(function (args) {
+    const row = find(args);
+    const page = String(args.page || '').trim();
+    if (row['내용'].indexOf(UNSURE) >= 0) throw new Error('「고치기」로 원문의 내용을 적고 "' + UNSURE + '" 표시를 지운 뒤 승인해 주세요.');
+    if (!page || page.length > 40) throw new Error('기재요령의 근거 쪽을 적어 주세요.');
+    R.update('기재규정', [{ i: row._i, values: { '근거쪽': page, '승인일시': R.now() } }]);
+  });
+
+  const unapprove = change(function (args) {
+    R.update('기재규정', [{ i: find(args)._i, values: { '승인일시': '' } }]);
+  });
+
+  const remove = change(function (args) { R.remove('기재규정', [find(args)]); });
+
+  return {
+    forArea: forArea, addTest: addTest,
+    view: view, addDefaults: addDefaults, save: save, approve: approve, unapprove: unapprove, remove: remove
+  };
 })();

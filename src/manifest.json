@@ -10,6 +10,7 @@
     "server/Prompts.js",
     "server/Rules.js",
     "server/Mask.js",
+    "server/Style.js",
     "server/Drafts.js",
     "server/AiGateway.js",
     "server/Backup.js",
@@ -24,6 +25,8 @@
     "client/pages/subjects.js",
     "client/pages/observations.js",
     "client/pages/packages.js",
+    "client/pages/rules.js",
+    "client/pages/style.js",
     "client/pages/settings.js",
     "client/pages.js"
   ]

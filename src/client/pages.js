@@ -12,8 +12,8 @@ const PAGES = [
   { id: 'subject', title: '세특', render: subjectsPage, needsData: true },
   { id: 'activity', title: '자율활동', render: emptyPage },
   { id: 'behavior', title: '행특', render: behaviorPage, needsData: true },
-  { id: 'style', title: '나의 문체', render: emptyPage },
-  { id: 'rules', title: '기재규정', render: emptyPage },
+  { id: 'style', title: '나의 문체', render: stylePage, needsData: true },
+  { id: 'rules', title: '기재규정', render: rulesPage, needsData: true },
   { id: 'settings', title: '설정', render: settingsPage }
 ];
 
