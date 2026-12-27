@@ -1,0 +1,49 @@
+:root {
+  --color-bg: #f5f6f8;
+  --color-panel: #ffffff;
+  --color-text: #1f2933;
+  --color-muted: #5b6672;
+  --color-line: #d5dae0;
+  --color-main: #1f5fa8;
+  --color-main-soft: #e6eef8;
+  --color-warn-bg: #fff4d6;
+  --color-warn-line: #d9a520;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --font: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.6 var(--font); color: var(--color-text); background: var(--color-bg); }
+button, select { font: inherit; color: inherit; min-height: 36px; }
+select { padding: 0 var(--space-2); border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-panel); }
+:focus-visible { outline: 2px solid var(--color-main); outline-offset: 2px; }
+.top {
+  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3); background: var(--color-panel); border-bottom: 1px solid var(--color-line);
+}
+.brand { font-size: 17px; }
+.term { display: flex; gap: var(--space-3); }
+.notice { padding: var(--space-2) var(--space-3); background: var(--color-warn-bg); border-bottom: 1px solid var(--color-warn-line); }
+.body { display: flex; min-height: calc(100vh - 56px); }
+.menu { flex: 0 0 160px; padding: var(--space-2); background: var(--color-panel); border-right: 1px solid var(--color-line); }
+.menu button {
+  display: block; width: 100%; padding: var(--space-2) var(--space-3); border: 0; border-radius: 4px;
+  background: none; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.menu button:hover { background: var(--color-bg); }
+.menu button[aria-current="page"] { background: var(--color-main-soft); color: var(--color-main); font-weight: bold; }
+.page { flex: 1; min-width: 0; padding: var(--space-4); outline: none; }
+.page h1 { margin: 0 0 var(--space-3); font-size: 21px; }
+.muted { color: var(--color-muted); }
+.action { padding: 0 var(--space-3); border: 1px solid var(--color-main); border-radius: 4px; background: var(--color-main); color: #fff; cursor: pointer; }
+.action:disabled { opacity: .5; cursor: default; }
+@media (max-width: 700px) {
+  .body { display: block; }
+  .menu { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--color-line); }
+  .menu button { width: auto; min-height: 44px; }
+  .page { padding: var(--space-3); }
+}
