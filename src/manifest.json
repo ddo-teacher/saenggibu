@@ -29,6 +29,7 @@
     "client/pages/subjects.js",
     "client/pages/observations.js",
     "client/pages/packages.js",
+    "client/pages/docfile.js",
     "client/pages/materials.js",
     "client/pages/write.js",
     "client/pages/activities.js",

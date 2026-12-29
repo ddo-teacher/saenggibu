@@ -74,7 +74,7 @@ function askClaude(kind, state, label, redraw, args) {
   };
   if (state.ask) {
     const c = chooser(state.ask, state.decisions, '요청 만들기', function (b) { make(b, true); });
-    return [UI.el('p', '보낼 내용입니다. 선생님 이름처럼 명단에 없는 이름은 앱이 찾지 못합니다. 직접 읽어 주세요.', 'bad'), UI.box('list', c.items),
+    return [UI.el('p', '보낼 내용입니다. 선생님 이름처럼 명단에 없는 이름은 앱이 찾지 못합니다. 직접 읽어 주세요.', 'bad'), UI.box('list asked', c.items),
       UI.box('row', [c.button, UI.button('돌아가기', function () { state.ask = null; redraw(); })])];
   }
   const parts = [UI.button(label, function (b) { state.decisions = {}; make(b, false); }, 'action')];
@@ -105,17 +105,53 @@ function askClaude(kind, state, label, redraw, args) {
   return parts;
 }
 
+const PLAN_MAX = 30000;
+
+/* 파일의 글자를 붙여넣기 칸 뒤에 이어 넣는다. 읽는 동안 과목을 바꾸면 버린다. */
+async function planFiles(state, files, redraw) {
+  state.busy = true;
+  redraw();
+  const errors = [];
+  let done = 0;
+  for (const f of files) {
+    try {
+      UI.say('파일을 읽는 중입니다: ' + f.name);
+      const text = await docText(f);
+      state.text = (state.text.trim() ? state.text.trim() + '\n\n' : '') + text;
+      state.made = null;
+      done++;
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+  state.busy = false;
+  if (Lesson.plan !== state) { UI.say('과목을 바꿔서 읽던 파일은 넣지 않았습니다. 다시 넣어 주세요.', true); return; }
+  UI.say((done ? '파일 ' + done + '개의 글자를 넣었습니다. 이 과목과 관계없는 부분은 지워 주세요. ' : '') + errors.join(' / '), errors.length > 0);
+  redraw();
+}
+
 function planPanel(redraw) {
   const state = Lesson.plan;
   const parts = [];
+  if (state.busy) return UI.panel('평가계획서 넣어 정리하기', [UI.el('p', '파일을 읽는 중입니다. 창을 닫지 마세요.', 'muted')]);
   if (!state.ask) {
     const text = UI.el('textarea');
     text.rows = 6;
     text.value = state.text;
-    text.addEventListener('input', function () { state.text = text.value; });
-    parts.push(UI.el('p', '평가계획서나 성취기준 문서의 글을 복사해 붙여넣으면 클로드가 목록으로 정리합니다. 학생 이름이 든 부분은 빼 주세요.', 'muted'), UI.field('평가계획서·성취기준', text));
+    const size = UI.el('p');
+    const count = function () {
+      const n = text.value.trim().length;
+      size.textContent = n.toLocaleString() + '자 / 한 번에 ' + PLAN_MAX.toLocaleString() + '자까지' + (n > PLAN_MAX ? ' - 필요한 부분만 남겨 주세요.' : '');
+      size.className = n > PLAN_MAX ? 'bad' : 'muted';
+    };
+    text.addEventListener('input', function () { state.text = text.value; count(); });
+    count();
+    parts.push(UI.el('p', '평가계획서나 성취기준 파일을 넣거나 글을 붙여넣으면 클로드가 목록으로 정리합니다. 다른 과목 내용과 사람 이름은 지워 주세요.', 'muted'),
+      fileDrop('여기에 HWPX나 PDF 파일을 끌어다 놓거나 아래에서 고르세요. 파일은 이 컴퓨터에서만 읽습니다.', '파일 고르기(여러 개 가능)',
+        { accept: '.hwpx,.pdf,.docx,.txt', multiple: true }, function (files) { planFiles(state, files, redraw); }),
+      UI.field('평가계획서·성취기준', text), size);
   }
-  return UI.panel('평가계획서 붙여넣어 정리하기', parts.concat(askClaude('materials', state, '보낼 내용 보기', redraw)));
+  return UI.panel('평가계획서 넣어 정리하기', parts.concat(askClaude('materials', state, '보낼 내용 보기', redraw)));
 }
 
 function candidatePanel(data, run, redraw) {

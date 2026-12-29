@@ -109,4 +109,6 @@ th { color: var(--color-muted); font-size: 14px; }
 @media (max-width: 700px) { .compare, .crops { grid-template-columns: minmax(0, 1fr); } }
 .drop { padding: var(--space-3); border: 2px dashed var(--color-line); border-radius: 6px; text-align: center; }
 .drop.on { border-color: var(--color-main); background: var(--color-main-soft); }
+/* 여러 줄 문서는 줄바꿈을 살려 보여 준다. */
+.asked p { white-space: pre-line; overflow-wrap: anywhere; }
 .source { padding: var(--space-2); border-left: 3px solid var(--color-line); background: var(--color-bg); white-space: pre-wrap; }

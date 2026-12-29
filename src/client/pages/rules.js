@@ -56,7 +56,6 @@ function rulesPage(root) {
 function ruleDocPanel(data, redraw) {
   const year = UI.state.year;
   if (RulesPage.busy) return UI.panel(year + '학년도 기재요령 파일', [UI.el('p', '파일을 읽는 중입니다. 창을 닫지 마세요.', 'muted')]);
-  const file = UI.input('', { type: 'file', accept: '.pdf,application/pdf' });
   const take = async function (f) {
     if (!f) return;
     if (!/\.pdf$/i.test(f.name)) { UI.say('PDF 파일만 읽을 수 있습니다. 한글(HWP) 파일은 한글에서 PDF로 저장한 뒤 올려 주세요.', true); return; }
@@ -79,11 +78,8 @@ function ruleDocPanel(data, redraw) {
     RulesPage.busy = false;
     if (UI.current === 'rules') UI.show('rules');
   };
-  file.addEventListener('change', function () { take(file.files[0]); });
-  const drop = UI.box('drop', [UI.el('p', '여기에 PDF 파일을 끌어다 놓거나 아래에서 고르세요.'), UI.field(data.doc ? '다른 파일로 바꾸기' : '기재요령 PDF', file)]);
-  drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('on'); });
-  drop.addEventListener('dragleave', function () { drop.classList.remove('on'); });
-  drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('on'); take(e.dataTransfer.files[0]); });
+  const drop = fileDrop('여기에 PDF 파일을 끌어다 놓거나 아래에서 고르세요.', data.doc ? '다른 파일로 바꾸기' : '기재요령 PDF',
+    { accept: '.pdf,application/pdf' }, function (files) { take(files[0]); });
   return UI.panel(year + '학년도 기재요령 파일', [
     data.doc ? UI.el('p', '등록됨: ' + data.doc.name + ' · ' + data.doc.pages + '쪽 · ' + data.doc.time) : UI.el('p', '「' + year + '학년도 학교생활기록부 기재요령(고등학교)」 PDF를 등록하면 이 학년도의 규정을 찾아 정리할 수 있습니다.'),
     UI.el('p', '파일의 글자만 내 구글 시트에 저장합니다. 학년도마다 하나씩 따로 기억합니다.', 'muted'), drop
